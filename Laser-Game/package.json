@@ -1,0 +1,16 @@
+{
+  "name": "laser-game",
+  "version": "1.0.0",
+  "description": "Jeu de labyrinthe en 3D à la première personne, avec un plan 2D pour se repérer, réalisé pour le défi Lasergame Evolution de la Nuit de l’Info.",
+  "main": "app.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "express": "^5.3.0"
+  }
+}
