@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Musée des Réussites de l’Humanité 2006 → 2046</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <a class="skip" href="#main" id="skip">Aller au contenu</a>
+  <header>
+    <h1>🌙 Musée des Réussites de l’Humanité <span>2006 → 2046</span></h1>
+    <a class="btn alt" href="#/">Accueil</a>
+  </header>
+  <nav id="path" aria-label="Chemin du musée, une salle par année"></nav>
+  <main id="main" tabindex="-1"></main>
+  <footer>Nuit de l’Info 2026 · 20ᵉ édition · Les salles 2027 à 2046 sont des souvenirs du futur imaginés de façon réaliste.</footer>
+
+  <!-- Ordre important : données → modèle → vues → contrôleur → routeur → démarrage -->
+  <script src="js/data/rooms.js"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/models/Room.js"></script>
+  <!-- ↓ Fichiers fournis par l’équipe « vues » (voir le contrat des vues) -->
+  <script src="js/views/SceneView.js"></script>
+  <script src="js/views/PathView.js"></script>
+  <script src="js/views/PageViews.js"></script>
+  <!-- ↑ fin des fichiers « vues » -->
+  <script src="js/controllers/MuseumController.js"></script>
+  <script src="js/router.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
