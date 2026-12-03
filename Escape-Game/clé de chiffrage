@@ -1,1 +1,57 @@
+"""Démo d'escape game : AES-GCM et LFI simulée en mémoire.
 
+Cette démo ne lit JAMAIS de fichiers du système. La faille ne permet
+l'accès qu'aux entrées de VIRTUAL_FILES définies ci-dessous.
+Installation : pip install flask cryptography
+Lancement :   python "clé de chiffrage"
+Exercice :    http://127.0.0.1:5000/read?file=../secret/aes.key
+"""
+
+import base64
+import os
+import posixpath
+
+from flask import Flask, abort, request
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+app = Flask(__name__)
+
+# Clé temporaire générée au démarrage (32 octets = AES-256).
+key = AESGCM.generate_key(bit_length=256)
+nonce = os.urandom(12)  # Taille recommandée pour AES-GCM.
+aad = b"escape-game-v1"
+plaintext = b"Bravo ! Tu as trouve le secret de l'escape game."
+ciphertext = AESGCM(key).encrypt(nonce, plaintext, aad)
+
+# Système de fichiers virtuel : aucune lecture du disque n'est effectuée.
+VIRTUAL_FILES = {
+    "/pages/index.txt": "Bienvenue dans l'escape game. Trouve le secret !",
+    "/secret/aes.key": base64.b64encode(key).decode("ascii"),
+    "/secret/message.enc": base64.b64encode(nonce + ciphertext).decode("ascii"),
+}
+
+
+@app.get("/")
+def home():
+    return (
+        "Démo locale AES-GCM / LFI simulée. "
+        "Le message chiffré est disponible via /read?file=../secret/message.enc"
+    )
+
+
+@app.get("/read")
+def read_virtual_file():
+    # Vulnérable volontairement : le chemin fourni par l'utilisateur est
+    # résolu sans confinement au répertoire /pages. La lecture reste limitée
+    # au dictionnaire VIRTUAL_FILES, jamais au système de fichiers réel.
+    requested = request.args.get("file", "index.txt")
+    resolved = posixpath.normpath(posixpath.join("/pages", requested))
+    content = VIRTUAL_FILES.get(resolved)
+    if content is None:
+        abort(404)
+    return content, 200, {"Content-Type": "text/plain; charset=utf-8"}
+
+
+if __name__ == "__main__":
+    # Accessible uniquement depuis la machine locale.
+    app.run(host="127.0.0.1", port=5000, debug=False)
