@@ -1,31 +1,76 @@
-* {  
-    box-sizing: border-box;
+* { box-sizing: border-box; }
+
+html, body { margin: 0; height: 100%; font-family: Arial, sans-serif; }
+
+/* ---------- Accueil ---------- */
+.accueil {
+  position: relative;
+  min-height: 100vh;
+  overflow: hidden;
+  background: #1d6fc4;
 }
 
-body {  
-    margin: 0;  
-    font-family: Arial, sans-serif;
+/* "cover" manuel : l'image couvre l'écran, centrée, et garde ses proportions.
+   Les zones cliquables restent alignées avec les boutons dessinés. */
+.scene {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100vw, 100vh * 1672 / 941);
+  height: max(100vh, 100vw * 941 / 1672);
+  transform: translate(-50%, -50%);
+  background: url("/images/accueil.jpeg") center / 100% 100% no-repeat;
 }
 
-.accueil {  
-    min-height: 100vh;  
-    display: grid;  
-    place-items: center;  
-    padding: 2rem;  
-    background:    linear-gradient(rgb(10 35 65 / 18%), rgb(10 35 65 / 18%)),    url("/images/accueil.png") center / cover no-repeat;
+.zone {
+  position: absolute;
+  left: 39.2%;
+  width: 21.7%;
+  height: 9%;
+  border-radius: 8px;
+  transition: transform .15s, filter .15s;
+}
+.zone-visite { top: 57.9%; }
+.zone-menu   { top: 68.8%; }
+.zone-autre  { top: 79.6%; }
+
+/* Au survol : on réaffiche le bouton de l'image (découpé à sa position exacte)
+   pour qu'il grossisse, se soulève et projette une ombre. */
+.zone:hover, .zone:focus-visible {
+  background-image: url("/images/accueil.jpeg");
+  background-repeat: no-repeat;
+  background-size: 460.8% 1111%;
+  background-position: 50.06% var(--bg-y);
+  transform: translateY(-6px) scale(1.12);
+  filter: brightness(1.12) drop-shadow(0 10px 8px rgb(0 0 0 / 45%));
+  z-index: 2;
+  outline: none;
+}
+.zone-visite { --bg-y: 63.63%; }
+.zone-menu   { --bg-y: 75.60%; }
+.zone-autre  { --bg-y: 87.47%; }
+
+.zone:active { transform: translateY(-2px) scale(1.06); }
+/* ---------- Pages secondaires ---------- */
+.page {
+  min-height: 100vh;
+  display: grid;
+  place-content: center;
+  gap: 1rem;
+  text-align: center;
+  padding: 2rem;
+  color: white;
+  text-shadow: 0 2px 5px #17314a;
+  background: linear-gradient(rgb(10 35 65 / 45%), rgb(10 35 65 / 45%)),
+              url("/images/accueil.jpeg") center / cover no-repeat;
 }
 
-.contenu {  
-    text-align: center;  
-    color: white;  
-    text-shadow: 0 2px 5px #17314a;
+.bouton {
+  display: inline-block;
+  padding: 0.8rem 1.4rem;
+  border-radius: 8px;
+  background: #b96e3e;
+  color: white;
+  text-decoration: none;
 }
-
-.bouton {  
-    display: inline-block;  
-    padding: 0.8rem 1.4rem;  
-    border-radius: 8px;  
-    background: #b96e3e;  
-    color: white;  
-    text-decoration: none;
-}
+.bouton:hover { background: #a05c30; }
