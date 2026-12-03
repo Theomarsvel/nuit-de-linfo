@@ -5,9 +5,8 @@ Lancer avec :  python tcg_gui.py
 
 Commandes (tout se fait à la souris) :
 - Clic sur une carte COMMUNE de la main : l'exposer (coûte de l'énergie).
-- Clic sur une carte LÉGENDAIRE / MYTHIQUE de la main : mode invocation.
-  Cliquez ensuite les cartes à sacrifier (main ou exposition, toutes raretés),
-  puis « Confirmer l'invocation ». Légendaire : 1 sacrifice. Mythique : 2 à 3.
+- Bouton « Invoquer » : choisir une carte spéciale, puis sacrifier exactement
+  2 cartes pour une légendaire ou 3 pour une mythique (main ou exposition).
 - Clic sur une de vos œuvres « PRÊTE » : la sélectionner pour attaquer, puis clic
   sur une œuvre adverse (surlignée en rouge) ou sur la barre de l'IA si elle n'a
   aucune œuvre (attaque directe).
@@ -18,16 +17,17 @@ import io
 import os
 import sys
 import tkinter as tk
+from tkinter import messagebox, simpledialog
 from dataclasses import replace
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from tcg import Joueur, Unite  # noqa: E402
 from tcg_ai import jouer_tour_ia  # noqa: E402
-from tcg_card_layout import CardStyle, draw_card  # noqa: E402
+from tcg_card_layout import CardStyle, draw_card, draw_card_back  # noqa: E402
 
-SPECIALES = ("Légendaire", "Mythique")
-BORDURES = {"Commune": "#d8b76a", "Légendaire": "#ff9d3c", "Mythique": "#d96bff"}
+BORDURES = {"Commune": "#d8b76a", "Rare": "#54a9ff", "Épique": "#d96bff",
+            "Légendaire": "#ff9d3c", "Mythique": "#f04c9b"}
 FOND = "#0b1020"
 LARGEUR, HAUTEUR = 1280, 635
 
@@ -63,6 +63,9 @@ class JeuGUI:
         self.btn_fin.pack(side="left")
         self.btn_confirmer = tk.Button(barre, text="Confirmer l'invocation",
                                        command=self.confirmer_invocation)
+        self.btn_invoquer = tk.Button(barre, text="Invoquer",
+                                      command=self.choisir_invocation)
+        self.btn_invoquer.pack(side="left", padx=(8, 0))
         self.btn_annuler = tk.Button(barre, text="Annuler", command=self.annuler)
         self.btn_nouvelle = tk.Button(barre, text="Nouvelle partie",
                                       command=self.nouvelle_partie)
@@ -160,13 +163,11 @@ class JeuGUI:
             sel_couleur = "#54e6d0"
             selected = False
             if self.mode == "invocation":
-                if i == self.invoc_cible:
-                    selected, sel_couleur = True, "#ffd24d"
-                elif ("main", i) in self.sacrifices:
+                if ("main", i) in self.sacrifices:
                     selected, sel_couleur = True, "#ff5c5c"
             draw_card(c, carte, x, Y_HAND, HAND_W, HAND_H, selected=selected,
                       style=style(carte.rarete, sel_couleur), tag=f"main-{i}")
-            if self.mode == "normal" and carte.rarete == "Commune" and carte.cout > j.energie:
+            if self.mode == "normal" and carte.cout > j.energie:
                 c.create_rectangle(x, Y_HAND, x + HAND_W, Y_HAND + HAND_H,
                                    fill="black", stipple="gray50", outline="")
             if self.mode == "invocation" and ("main", i) in self.sacrifices:
@@ -217,8 +218,14 @@ class JeuGUI:
                     selected, couleur = True, "#ff5c5c"
             elif self.attaquant is not None:
                 selected, couleur = True, "#ff5c5c"   # cible possible
-            draw_card(c, carte, x, y, BOARD_W, BOARD_H, selected=selected,
-                      style=style(unite.carte.rarete, couleur), tag=f"{camp}-{slot}")
+            if not unite.visible:
+                draw_card_back(c, x, y, BOARD_W, BOARD_H, tag=f"{camp}-{slot}")
+                if selected:
+                    c.create_rectangle(x, y, x + BOARD_W, y + BOARD_H,
+                                       outline=couleur, width=4, tags=(f"{camp}-{slot}",))
+            else:
+                draw_card(c, carte, x, y, BOARD_W, BOARD_H, selected=selected,
+                          style=style(unite.carte.rarete, couleur), tag=f"{camp}-{slot}")
             if camp == "mine":
                 if self.mode == "invocation" and ("expo", slot) in self.sacrifices:
                     self.etiquette(x, y, BOARD_W, BOARD_H, "SACRIFICE", "#ff5c5c")
@@ -231,6 +238,7 @@ class JeuGUI:
     def maj_boutons(self):
         self.btn_confirmer.pack_forget()
         self.btn_annuler.pack_forget()
+        self.btn_invoquer.configure(state="disabled" if self.fin else "normal")
         if self.mode == "invocation":
             self.btn_confirmer.pack(side="left", padx=8)
         if self.mode == "invocation" or self.attaquant is not None:
@@ -255,20 +263,21 @@ class JeuGUI:
     def clic(self, kind, i):
         j, ia = self.joueur, self.ia
         if self.mode == "invocation":
-            if kind == "hand" and i != self.invoc_cible:
+            if kind == "hand":
                 self.basculer_sacrifice(("main", i))
             elif kind == "mine":
                 self.basculer_sacrifice(("expo", i))
             return
         if kind == "hand":
             carte = j.main[i]
-            if carte.rarete in SPECIALES:
-                self.demarrer_invocation(i)
-            else:
-                self.exposer(i)
+            self.exposer(i)
         elif kind == "mine":
             unite = j.exposition[i]
-            if not unite.peut_attaquer:
+            if not unite.visible:
+                unite.visible = True
+                self.log(f"Vous révélez {unite.carte.nom}.")
+                self.msg(f"{unite.carte.nom} est révélée.")
+            elif not unite.peut_attaquer:
                 self.msg("Cette œuvre a déjà attaqué ce tour (épuisée).")
             elif self.attaquant is unite:
                 self.attaquant = None
@@ -301,35 +310,58 @@ class JeuGUI:
         elif carte.cout > j.energie:
             self.msg(f"Pas assez d'énergie ({carte.cout} requis, {j.energie} disponible).")
         else:
+            face_visible = messagebox.askyesnocancel(
+                "Position de la carte",
+                f"Poser {carte.nom} face visible ?\nOui : face visible · Non : face cachée",
+                parent=self.root,
+            )
+            if face_visible is None:
+                return
             j.energie -= carte.cout
             j.main.pop(i)
-            j.exposition.append(Unite(carte, carte.vie, True))
+            j.exposition.append(Unite(carte, carte.vie, True, face_visible))
             j.cartes_jouees_ce_tour += 1
-            self.log(f"Vous exposez {carte.nom}.")
-            self.msg(f"{carte.nom} exposée : elle peut attaquer tout de suite.")
+            self.log(f"Vous posez {carte.nom} face {'visible' if face_visible else 'cachée'}.")
+            self.msg(f"{carte.nom} posée face {'visible' if face_visible else 'cachée'}.")
 
     def bornes_sacrifice(self):
-        carte = self.joueur.main[self.invoc_cible]
-        return (1, 1) if carte.rarete == "Légendaire" else (2, 3)
+        nombre = 2 if self.invoc_cible.rarete == "Légendaire" else 3
+        return nombre, nombre
 
-    def demarrer_invocation(self, i):
+    def choisir_invocation(self):
+        if self.fin or self.mode == "invocation":
+            return
+        options = self.joueur.invocables
+        if not options:
+            self.msg("Toutes les cartes spéciales ont déjà été invoquées.")
+            return
+        menu = "\n".join(
+            f"{i + 1}. {carte.nom} ({carte.rarete}) — ATQ {carte.attaque}, PV {carte.vie}"
+            for i, carte in enumerate(options)
+        )
+        choix = simpledialog.askinteger(
+            "Invocation", f"Choisissez une carte à invoquer :\n{menu}",
+            parent=self.root, minvalue=1, maxvalue=len(options),
+        )
+        if choix is not None:
+            self.demarrer_invocation(options[choix - 1])
+
+    def demarrer_invocation(self, carte):
         j = self.joueur
-        carte = j.main[i]
         if j.cartes_jouees_ce_tour >= 2:
             self.msg("Vous avez déjà exposé/invoqué 2 cartes ce tour.")
             return
-        minimum = 1 if carte.rarete == "Légendaire" else 2
-        if len(j.main) - 1 + len(j.exposition) < minimum:
-            self.msg(f"Il faut sacrifier au moins {minimum} carte(s) : vous n'en avez pas assez.")
+        nombre = 2 if carte.rarete == "Légendaire" else 3
+        if len(j.main) + len(j.exposition) < nombre:
+            self.msg(f"Il faut sacrifier {nombre} cartes : vous n'en avez pas assez.")
             return
-        self.mode, self.invoc_cible, self.sacrifices = "invocation", i, set()
+        self.mode, self.invoc_cible, self.sacrifices = "invocation", carte, set()
         self.msg_invocation()
 
     def msg_invocation(self):
         mn, mx = self.bornes_sacrifice()
-        carte = self.joueur.main[self.invoc_cible]
-        texte = f"{mn}" if mn == mx else f"{mn} à {mx}"
-        self.msg(f"Invocation de {carte.nom} : cliquez {texte} carte(s) à sacrifier "
+        carte = self.invoc_cible
+        self.msg(f"Invocation de {carte.nom} : cliquez exactement {mn} cartes à sacrifier "
                  f"(main ou exposition) — sélection : {len(self.sacrifices)}.")
 
     def basculer_sacrifice(self, cle):
@@ -337,7 +369,7 @@ class JeuGUI:
         if cle in self.sacrifices:
             self.sacrifices.discard(cle)
         elif len(self.sacrifices) >= mx:
-            self.msg(f"Maximum {mx} sacrifice(s) pour cette carte.")
+            self.msg(f"Maximum {mx} sacrifices pour cette carte.")
             return
         else:
             self.sacrifices.add(cle)
@@ -349,7 +381,7 @@ class JeuGUI:
         j = self.joueur
         mn, mx = self.bornes_sacrifice()
         if not mn <= len(self.sacrifices) <= mx:
-            self.msg(f"Sélectionnez {mn} à {mx} carte(s) à sacrifier "
+            self.msg(f"Sélectionnez exactement {mn} cartes à sacrifier "
                      f"(actuellement {len(self.sacrifices)}).")
             return
         idx_main = [i for t, i in self.sacrifices if t == "main"]
@@ -357,25 +389,32 @@ class JeuGUI:
         if len(j.exposition) - len(idx_expo) >= 4:
             self.msg("Exposition pleine : sacrifiez au moins une œuvre exposée.")
             return
-        cible_idx = self.invoc_cible
-        cible = j.main[cible_idx]
-        for i in sorted(idx_main + [cible_idx], reverse=True):
+        face_visible = messagebox.askyesnocancel(
+            "Position de la carte",
+            f"Invoquer {self.invoc_cible.nom} face visible ?\nOui : visible · Non : cachée",
+            parent=self.root,
+        )
+        if face_visible is None:
+            return
+        cible = self.invoc_cible
+        for i in sorted(idx_main, reverse=True):
             carte = j.main.pop(i)
-            if i != cible_idx:
-                self.log(f"{carte.nom} est sacrifiée (main).")
+            self.log(f"{carte.nom} est sacrifiée (main).")
         for i in sorted(idx_expo, reverse=True):
             self.log(f"{j.exposition.pop(i).carte.nom} est sacrifiée (exposition).")
-        j.exposition.append(Unite(cible, cible.vie, True))
+        j.exposition.append(Unite(cible, cible.vie, True, face_visible))
+        j.invocables.remove(cible)
         j.cartes_jouees_ce_tour += 1
         self.log(f"Invocation réussie : {cible.nom} ({cible.rarete.lower()}) !")
         self.reinitialiser_selection()
-        self.msg(f"{cible.nom} invoquée : elle peut attaquer tout de suite.")
+        self.msg(f"{cible.nom} invoquée face {'visible' if face_visible else 'cachée'}.")
         self.dessiner()
 
     def attaquer(self, defense):
         j, ia = self.joueur, self.ia
         att = self.attaquant
         att.peut_attaquer = False
+        att.visible = True
         self.attaquant = None
         if defense is None:
             ia.points_vie -= att.carte.attaque
@@ -383,6 +422,9 @@ class JeuGUI:
             self.msg(f"Attaque directe : -{att.carte.attaque} PV pour l'IA.")
         else:
             defense.vie -= att.carte.attaque
+            if not defense.visible:
+                defense.visible = True
+                self.log(f"La carte cachée était {defense.carte.nom} !")
             att.vie -= defense.carte.attaque
             self.log(f"{att.carte.nom} attaque {defense.carte.nom} : "
                      f"-{att.carte.attaque} PV pour l'adversaire, "

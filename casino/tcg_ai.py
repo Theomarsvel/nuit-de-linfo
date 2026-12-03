@@ -13,6 +13,7 @@ class _UniteIA:
     carte: object
     vie: int
     peut_attaquer: bool = True
+    visible: bool = True
 
 
 def _best_card(cards, energy):
@@ -31,58 +32,37 @@ def _best_card(cards, energy):
 
 
 def _invoke_special(ia):
-    """Use a fusion or tribute to summon a legendary/mythic unit."""
-    if len(ia.exposition) >= 4:
-        return False
-    candidates = [
-        (i, card) for i, card in enumerate(ia.main)
-        if getattr(card, "rarete", "Commune") in ("Légendaire", "Mythique")
-    ]
-    candidates.sort(
-        key=lambda pair: (pair[1].rarete == "Mythique", pair[1].attaque + pair[1].vie),
+    """Summon a special card by sacrificing exactly two or three cards."""
+    candidates = sorted(
+        ia.invocables,
+        key=lambda card: (card.rarete == "Mythique", card.attaque + card.vie),
         reverse=True,
     )
-    for target_index, target in candidates:
-        mythique = target.rarete == "Mythique"
-        fusion_count = 3 if mythique else 2
-        sacrifice_count = 2 if mythique else 1
-        materials = [
-            i for i, card in sorted(
-                enumerate(ia.main),
-                key=lambda pair: (pair[1].attaque + pair[1].vie, pair[1].cout),
-            ) if i != target_index and getattr(card, "rarete", "Commune") == "Commune"
-        ]
-        can_fuse = len(materials) >= fusion_count
-        can_sacrifice = len(ia.exposition) >= sacrifice_count
-        if not can_fuse and not can_sacrifice:
+    for target in candidates:
+        count = 2 if target.rarete == "Légendaire" else 3
+        materials = [("main", i, card.attaque + card.vie)
+                     for i, card in enumerate(ia.main)]
+        materials += [("expo", i, unit.carte.attaque + unit.vie)
+                      for i, unit in enumerate(ia.exposition)]
+        if len(materials) < count:
             continue
-
-        # Prefer fusion when a board slot is available; otherwise sacrifice
-        # enough of the weakest units to make room and meet the rarity cost.
-        if can_fuse and len(ia.exposition) < 4:
-            consumed = sorted([target_index] + materials[:fusion_count], reverse=True)
-            for index in consumed:
-                ia.main.pop(index)
-        else:
-            n_sacrifices = max(sacrifice_count, len(ia.exposition) - 3)
-            if n_sacrifices > min(3, len(ia.exposition)):
-                continue
-            weakest = sorted(
-                range(len(ia.exposition)),
-                key=lambda i: (ia.exposition[i].vie,
-                               ia.exposition[i].carte.attaque + ia.exposition[i].vie),
-            )[:n_sacrifices]
-            for index in sorted(weakest, reverse=True):
-                sacrificed = ia.exposition.pop(index)
-                print(f"L'IA sacrifie {sacrificed.carte.nom}.")
-            ia.main.pop(target_index)
-
+        materials.sort(key=lambda item: item[2])
+        chosen = materials[:count]
+        expo_indices = [i for zone, i, _ in chosen if zone == "expo"]
+        if len(ia.exposition) - len(expo_indices) >= 4:
+            continue
+        for i in sorted((i for zone, i, _ in chosen if zone == "main"), reverse=True):
+            print(f"L'IA sacrifie {ia.main[i].nom}.")
+            ia.main.pop(i)
+        for i in sorted(expo_indices, reverse=True):
+            sacrificed = ia.exposition.pop(i)
+            print(f"L'IA sacrifie {sacrificed.carte.nom}.")
         ia.exposition.append(_UniteIA(target, target.vie, True))
-        kind = "mythique" if mythique else "légendaire"
+        ia.invocables.remove(target)
+        kind = "mythique" if target.rarete == "Mythique" else "légendaire"
         print(f"L'IA invoque {target.nom} ({kind}) !")
         return True
     return False
-
 
 def _best_target(attacker, targets):
     """Prefer a kill, then a favorable trade, then the weakest defender."""
@@ -137,7 +117,11 @@ def jouer_tour_ia(ia, joueur):
         unite.peut_attaquer = False
 
         if joueur.exposition:
+            unite.visible = True
             cible = _best_target(unite, joueur.exposition)
+            if not cible.visible:
+                cible.visible = True
+                print(f"La carte cachée était {cible.carte.nom} !")
             cible.vie -= unite.carte.attaque
             unite.vie -= cible.carte.attaque
             print(f"L'IA attaque {cible.carte.nom} avec {unite.carte.nom}.")
@@ -148,5 +132,6 @@ def jouer_tour_ia(ia, joueur):
                 ia.exposition.remove(unite)
                 print(f"{unite.carte.nom} de l'IA est détruite.")
         else:
+            unite.visible = True
             joueur.points_vie -= unite.carte.attaque
             print(f"L'IA inflige {unite.carte.attaque} dégâts directs.")

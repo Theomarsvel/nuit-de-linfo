@@ -1,16 +1,14 @@
 """Reusable Tkinter card layout for the Musée du Futur TCG.
 
-Import ``draw_card`` from this file and pass it a ``Carte`` from ``tcg.py``:
-
-    from tcg_card_layout import draw_card
-    draw_card(canvas, carte, 30, 30)
-
-This module does not start a window or change the console game when imported.
+The optional card-face and card-back assets are loaded from ``assets/`` beside
+this module. The text layout remains usable if either image is missing.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import ceil
+from pathlib import Path
 from typing import Any, Iterable, Optional
 import tkinter as tk
 
@@ -37,6 +35,51 @@ class CardRect:
     y: int
     width: int = 220
     height: int = 310
+
+
+_IMAGE_CACHE: dict[tuple[str, int, int], tk.PhotoImage] = {}
+
+
+def _card_image(filename: str, width: int, height: int) -> Optional[tk.PhotoImage]:
+    """Load and fit a PNG to a canvas card, using Pillow when available."""
+    path = Path(__file__).resolve().parent / "assets" / filename
+    if not path.is_file() or width <= 0 or height <= 0:
+        return None
+
+    key = (str(path), width, height)
+    if key in _IMAGE_CACHE:
+        return _IMAGE_CACHE[key]
+
+    try:
+        try:
+            from PIL import Image, ImageOps, ImageTk
+
+            with Image.open(path) as source:
+                # Crop slightly to fill compact GUI cards without distorting
+                # the artwork's proportions.
+                image = ImageOps.fit(
+                    source.convert("RGBA"), (width, height),
+                    method=Image.Resampling.LANCZOS,
+                )
+                photo = ImageTk.PhotoImage(image)
+        except ImportError:
+            original = tk.PhotoImage(file=str(path))
+            factor = max(1, ceil(max(original.width() / width,
+                                     original.height() / height)))
+            photo = original.subsample(factor, factor)
+    except (OSError, tk.TclError):
+        return None
+
+    _IMAGE_CACHE[key] = photo
+    return photo
+
+
+def _draw_asset(canvas: tk.Canvas, filename: str, x: int, y: int,
+                width: int, height: int, tag: str) -> None:
+    image = _card_image(filename, width, height)
+    if image is not None:
+        canvas.create_image(x + width / 2, y + height / 2, image=image,
+                            tags=(tag,))
 
 
 def _rounded_rectangle(canvas: tk.Canvas, x1: float, y1: float,
@@ -66,8 +109,8 @@ def draw_card(
 ) -> CardRect:
     """Draw one existing ``Carte`` object on ``canvas`` and return its bounds.
 
-    Expects the fields already defined in tcg.py: nom, annee, cout, attaque,
-    vie, categorie, and description. Coordinates are the card's top-left corner.
+    ``frontcard.png`` supplies the face background. Both images are optional.
+    Coordinates are the card's top-left corner.
     """
     style = style or CardStyle()
     x2, y2 = x + width, y + height
@@ -77,14 +120,20 @@ def draw_card(
     canvas_width = max(1, width - 2 * pad)
     title_font = max(11, int(width * 0.085))
     body_font = max(9, int(width * 0.055))
-    small_font = max(8, int(width * 0.045))
 
     _rounded_rectangle(
         canvas, x, y, x2, y2, style.radius,
-        fill=style.background, outline=border, width=line_width, tags=(tag,),
+        fill=style.background, outline="", tags=(tag,),
+    )
+    # Keep the face artwork behind all card information.
+    _draw_asset(canvas, "frontcard.png", x + 2, y + 2,
+                max(1, width - 4), max(1, height - 4), tag)
+    _rounded_rectangle(
+        canvas, x, y, x2, y2, style.radius,
+        fill="", outline=border, width=line_width, tags=(tag,),
     )
 
-    # Header: title, historical year, and energy cost.
+    # Header: card name and energy cost.
     canvas.create_text(
         x + pad, y + pad, text=str(card.nom), anchor="nw", width=canvas_width - 38,
         fill=style.title, font=("TkDefaultFont", title_font, "bold"), tags=(tag,),
@@ -97,34 +146,8 @@ def draw_card(
         x2 - pad - 15, y + pad + 13, text=str(card.cout), fill=style.accent,
         font=("TkDefaultFont", body_font, "bold"), tags=(tag,),
     )
-    canvas.create_text(
-        x + pad, y + pad + 34,
-        text=f"{card.annee}  •  {card.categorie}  •  {getattr(card, 'rarete', 'Commune')}",
-        anchor="nw", width=canvas_width, fill=style.muted,
-        font=("TkDefaultFont", small_font), tags=(tag,),
-    )
-
-    # Illustration window placeholder, ready to replace with an image item.
-    art_top = y + int(height * 0.25)
-    art_bottom = y + int(height * 0.62)
-    _rounded_rectangle(
-        canvas, x + pad, art_top, x2 - pad, art_bottom, 8,
-        fill="#223653", outline="#405675", width=1, tags=(tag,),
-    )
-    canvas.create_text(
-        x + width / 2, (art_top + art_bottom) / 2,
-        text="ILLUSTRATION", fill="#6f84a3",
-        font=("TkDefaultFont", small_font, "bold"), tags=(tag,),
-    )
-
-    # Description and bottom combat stats.
-    desc_top = art_bottom + max(8, int(height * 0.035))
+    # Leave the center clear: card text is limited to name and game stats.
     stats_top = y2 - pad - 31
-    canvas.create_text(
-        x + pad, desc_top, text=str(card.description), anchor="nw",
-        width=canvas_width, fill=style.text,
-        font=("TkDefaultFont", body_font), tags=(tag,),
-    )
     canvas.create_line(
         x + pad, stats_top - 7, x2 - pad, stats_top - 7,
         fill="#405675", width=1, tags=(tag,),
@@ -137,6 +160,24 @@ def draw_card(
         x2 - pad, stats_top, text=f"PV  {card.vie}", anchor="ne",
         fill="#82e0a1", font=("TkDefaultFont", body_font, "bold"), tags=(tag,),
     )
+    return CardRect(x, y, width, height)
+
+
+def draw_card_back(
+    canvas: tk.Canvas,
+    x: int,
+    y: int,
+    width: int = 48,
+    height: int = 68,
+    *,
+    tag: str = "tcg-card-back",
+) -> CardRect:
+    """Draw a face-down card using ``backcard.png`` (or a simple fallback)."""
+    _rounded_rectangle(canvas, x, y, x + width, y + height, 7,
+                       fill="#17243b", outline="#54e6d0", width=2,
+                       tags=(tag,))
+    _draw_asset(canvas, "backcard.png", x + 2, y + 2,
+                max(1, width - 4), max(1, height - 4), tag)
     return CardRect(x, y, width, height)
 
 

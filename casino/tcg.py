@@ -1,9 +1,11 @@
+"""TCG « Musée du Futur ».
 
-"""TCG en console : Musée du Futur, de 2006 à 2046.
-Lancer avec : python casino/systeme_tcg.py
+Lancer l'interface graphique : ``python casino/tcg.py``.
+Lancer la version console : ``python casino/tcg.py --console``.
 """
 from dataclasses import dataclass
 import random
+import sys
 
 @dataclass(frozen=True)
 class Carte:
@@ -26,26 +28,52 @@ CARTES = [
     Carte("IA générative", 2022, 4, 4, 5, "Intelligence artificielle", "L'IA crée textes, images et sons."),
     Carte("Calcul quantique", 2026, 5, 6, 4, "Informatique", "Une nouvelle approche du calcul."),
     Carte("Jumeau numérique", 2030, 5, 4, 7, "Futur", "Une réplique numérique du monde physique."),
-    Carte("Interface cerveau-machine", 2034, 6, 7, 5, "Futur", "La pensée échange avec l'ordinateur.", "Légendaire"),
-    Carte("Réseau post-quantique", 2038, 6, 5, 8, "Futur", "Les communications anticipent l'ère quantique.", "Légendaire"),
-    Carte("Archiviste artificiel", 2042, 7, 8, 7, "Futur", "Une IA préserve la mémoire numérique.", "Légendaire"),
-    Carte("Musée vivant", 2046, 8, 9, 9, "Futur", "Chaque visiteur explore une histoire sur mesure.", "Mythique"),
+    Carte("Interface cerveau-machine", 2034, 6, 9, 10, "Futur", "La pensée échange avec l'ordinateur.", "Légendaire"),
+    Carte("Réseau post-quantique", 2038, 6, 10, 12, "Futur", "Les communications anticipent l'ère quantique.", "Légendaire"),
+    Carte("Archiviste artificiel", 2042, 7, 15, 14, "Futur", "Une IA préserve la mémoire numérique.", "Légendaire"),
+    Carte("Musée vivant", 2046, 8, 18, 18, "Futur", "Chaque visiteur explore une histoire sur mesure.", "Mythique"),
+    Carte("Lecteur MP3", 2001, 1, 1, 2, "Objet", "La musique devient nomade."),
+    Carte("Wi-Fi public", 2003, 1, 1, 3, "Réseau", "Internet arrive dans les lieux publics."),
+    Carte("Écran tactile", 2007, 2, 2, 3, "Interface", "Le doigt remplace la souris."),
+    Carte("Robot domestique", 2010, 2, 2, 4, "Robotique", "Les tâches répétitives sont automatisées."),
+    Carte("Paiement mobile", 2011, 2, 3, 2, "Service", "Le téléphone devient portefeuille."),
+    Carte("Imprimante 3D métal", 2014, 3, 4, 3, "Invention", "Les pièces complexes sont fabriquées à la demande.", "Rare"),
+    Carte("Réseau 5G", 2019, 3, 3, 5, "Réseau", "Les échanges gagnent en vitesse.", "Rare"),
+    Carte("Batterie solide", 2021, 3, 4, 4, "Énergie", "Une nouvelle génération de stockage.", "Rare"),
+    Carte("Lunettes augmentées", 2023, 4, 4, 5, "Interface", "Le numérique se superpose au réel.", "Rare"),
+    Carte("Assistant vocal", 2014, 2, 2, 4, "Intelligence artificielle", "La voix commande les appareils."),
+    Carte("Drone livreur", 2025, 4, 5, 3, "Robotique", "Les colis prennent leur envol.", "Rare"),
+    Carte("Ferme verticale", 2028, 4, 3, 7, "Écologie", "Les cultures poussent en ville.", "Rare"),
+    Carte("Médecine prédictive", 2030, 5, 5, 6, "Santé", "Les données aident à anticiper les soins.", "Épique"),
+    Carte("Essaim de robots", 2032, 5, 7, 4, "Robotique", "Des machines coopèrent en groupe.", "Épique"),
+    Carte("Fusion compacte", 2036, 6, 6, 8, "Énergie", "Une énergie abondante devient accessible.", "Épique"),
+    Carte("Réseau neuronal vivant", 2040, 6, 8, 6, "Recherche", "Des cellules et des puces calculent ensemble.", "Épique"),
+    Carte("Ville adaptative", 2044, 7, 7, 9, "Futur", "La ville ajuste ses ressources en temps réel.", "Épique"),
+    Carte("Traducteur universel", 2029, 4, 3, 6, "Communication", "Les langues se comprennent instantanément.", "Rare"),
+    Carte("Matériau autoréparant", 2033, 5, 5, 7, "Matériaux", "Les objets réparent leurs propres fissures.", "Épique"),
+    Carte("Jardin orbital", 2039, 6, 7, 7, "Espace", "Des cultures grandissent en orbite.", "Épique"),
 ]
+
+CARTES_INVOCABLES = [c for c in CARTES if c.rarete in ("Légendaire", "Mythique")]
+CARTES_PIOCHABLES = [c for c in CARTES if c.rarete in ("Commune", "Rare", "Épique")]
 
 @dataclass
 class Unite:
     carte: Carte
     vie: int
     peut_attaquer: bool = False
+    visible: bool = True
 
 class Joueur:
     def __init__(self, nom):
         self.nom = nom
-        self.points_vie = 30
-        self.energie_max = 0
-        self.energie = 0
-        self.deck = [random.choice(CARTES) for _ in range(24)]
+        self.points_vie = 100
+        # Commence à 1, puis le début du premier tour ajoute 1 énergie.
+        self.energie_max = 1
+        self.energie = 1
+        self.deck = [random.choice(CARTES_PIOCHABLES) for _ in range(32)]
         random.shuffle(self.deck)
+        self.invocables = list(CARTES_INVOCABLES)
         self.main = [self.piocher() for _ in range(5)]
         self.cartes_jouees_ce_tour = 0
         # Assure une carte jouable dès le premier tour (1 énergie).
@@ -53,17 +81,6 @@ class Joueur:
             index = next((i for i, c in enumerate(self.deck) if c.cout <= 1), None)
             if index is not None:
                 self.main[-1], self.deck[index] = self.deck[index], self.main[-1]
-        # Garantit aussi une carte spéciale à essayer dès la première main.
-        if not any(c.rarete in ("Légendaire", "Mythique") for c in self.main):
-            index = next((i for i, c in enumerate(self.deck)
-                          if c.rarete in ("Légendaire", "Mythique")), None)
-            if index is not None:
-                emplacement = next(
-                    (i for i, c in enumerate(self.main) if c.cout > 1), 0
-                )
-                self.main[emplacement], self.deck[index] = (
-                    self.deck[index], self.main[emplacement]
-                )
         self.exposition = []
 
     def piocher(self):
@@ -85,6 +102,9 @@ def afficher_etat(joueur, ia, annee, tour):
         if not proprietaire.exposition:
             print("  (aucune œuvre)")
         for i, u in enumerate(proprietaire.exposition, 1):
+            if not u.visible and proprietaire is not joueur:
+                print(f"  {i}. Carte face cachée")
+                continue
             etat = "prête" if u.peut_attaquer else "épuisée"
             print(f"  {i}. {u.carte.nom} [{u.carte.annee}] — ATQ {u.carte.attaque}, "
                   f"PV {u.vie}/{u.carte.vie} ({etat})")
@@ -111,7 +131,8 @@ def jouer_carte(joueur):
         return
     joueur.energie -= carte.cout
     joueur.main.pop(index)
-    joueur.exposition.append(Unite(carte, carte.vie, True))
+    face = input("Poser face visible ? (o/n) : ").strip().lower()
+    joueur.exposition.append(Unite(carte, carte.vie, True, face in ("o", "oui", "y", "yes")))
     joueur.cartes_jouees_ce_tour += 1
     print(f"Vous exposez {carte.nom}. Elle peut attaquer maintenant avec l’option 2.")
 
@@ -131,91 +152,48 @@ def _lire_indices(prompt, maximum, nombre_min, nombre_max):
 
 
 def invoquer_carte(joueur):
-    """Invoque une carte légendaire ou mythique par fusion ou sacrifice."""
+    """Invoque une carte spéciale en sacrifiant exactement 2 ou 3 cartes."""
     if joueur.cartes_jouees_ce_tour >= 2:
         print("Vous avez déjà exposé/invoqué 2 cartes ce tour.")
         return
-    candidates = [(i, c) for i, c in enumerate(joueur.main)
-                  if c.rarete in ("Légendaire", "Mythique")]
-    if not candidates:
-        print("Vous n'avez aucune carte légendaire ou mythique en main.")
-        return
-    afficher_main(joueur)
+    candidates = joueur.invocables
+    print("Cartes invocables :")
+    for i, carte in enumerate(candidates, 1):
+        print(f" {i}. {carte.nom} [{carte.rarete}] — ATQ {carte.attaque}, PV {carte.vie}")
     choix = input("Numéro de la carte à invoquer (Entrée pour annuler) : ").strip()
     if not choix:
         return
-    if not choix.isdigit() or not 1 <= int(choix) <= len(joueur.main):
+    if not choix.isdigit() or not 1 <= int(choix) <= len(candidates):
         print("Choix invalide.")
         return
-    cible_index = int(choix) - 1
-    cible = joueur.main[cible_index]
-    if cible.rarete not in ("Légendaire", "Mythique"):
-        print("Cette carte n'est pas légendaire ou mythique.")
+    cible = candidates[int(choix) - 1]
+    nombre = 2 if cible.rarete == "Légendaire" else 3
+    sacrifices = [("m", i, carte) for i, carte in enumerate(joueur.main)]
+    sacrifices += [("e", i, unite.carte) for i, unite in enumerate(joueur.exposition)]
+    if len(sacrifices) < nombre:
+        print(f"Il faut {nombre} cartes à sacrifier.")
         return
-
-    mythique = cible.rarete == "Mythique"
-    nb_fusion = 3 if mythique else 2
-    sacrifices_min = 2 if mythique else 1
-    print(f"Invocation de {cible.nom} ({cible.rarete}) :")
-    print(f" 1) Fusionner {nb_fusion} autres cartes de votre main")
-    print(f" 2) Sacrifier de {sacrifices_min} à 3 cartes exposées")
-    methode = input("Méthode (1 ou 2, Entrée pour annuler) : ").strip()
-
-    indices_main_a_retirer = [cible_index]
-    indices_exposition_a_retirer = []
-    if methode == "1":
-        disponibles = [(i, c) for i, c in enumerate(joueur.main)
-                       if i != cible_index and c.rarete == "Commune"]
-        if len(disponibles) < nb_fusion:
-            print(f"Il faut {nb_fusion} cartes communes supplémentaires pour la fusion.")
-            return
-        print("Cartes communes disponibles pour la fusion :")
-        for i, carte in disponibles:
-            print(f" {i + 1}. {carte.nom} [{carte.rarete}]")
-        choix_indices = _lire_indices(
-            f"Numéros des {nb_fusion} cartes communes, séparés par des virgules : ",
-            len(joueur.main), nb_fusion, nb_fusion,
-        )
-        indices_communes = {i for i, _ in disponibles}
-        if (choix_indices is None or cible_index in choix_indices
-                or any(i not in indices_communes for i in choix_indices)):
-            print("Sélection invalide.")
-            return
-        indices_main_a_retirer.extend(choix_indices)
-    elif methode == "2":
-        if len(joueur.exposition) < sacrifices_min:
-            print(f"Il faut au moins {sacrifices_min} cartes exposées pour ce sacrifice.")
-            return
-        for i, unite in enumerate(joueur.exposition, 1):
-            print(f" {i}. {unite.carte.nom} — {unite.vie} PV")
-        max_sacrifices = min(3, len(joueur.exposition))
-        nombre = input(f"Nombre à sacrifier ({sacrifices_min}-{max_sacrifices}) : ").strip()
-        if not nombre.isdigit() or not sacrifices_min <= int(nombre) <= max_sacrifices:
-            print("Nombre de sacrifices invalide.")
-            return
-        nombre = int(nombre)
-        indices_exposition_a_retirer = _lire_indices(
-            f"Numéros des {nombre} cartes à sacrifier, séparés par des virgules : ",
-            len(joueur.exposition), nombre, nombre,
-        )
-        if indices_exposition_a_retirer is None:
-            print("Sélection invalide.")
-            return
-    elif methode:
-        print("Choisissez 1 ou 2.")
+    print(f"Sacrifiez exactement {nombre} carte(s) :")
+    for i, (zone, index, carte) in enumerate(sacrifices, 1):
+        print(f" {i}. [{zone}] {carte.nom} ({carte.rarete})")
+    selection = _lire_indices("Numéros séparés par des virgules : ",
+                              len(sacrifices), nombre, nombre)
+    if selection is None:
+        print("Sélection invalide.")
         return
-    else:
-        return
-
-    if len(joueur.exposition) - len(indices_exposition_a_retirer) >= 4:
+    idx_main = [sacrifices[i][1] for i in selection if sacrifices[i][0] == "m"]
+    idx_expo = [sacrifices[i][1] for i in selection if sacrifices[i][0] == "e"]
+    if len(joueur.exposition) - len(idx_expo) >= 4:
         print("Votre exposition est complète. Sacrifiez une carte pour libérer une place.")
         return
-    for i in sorted(indices_main_a_retirer, reverse=True):
+    face = input("Invoquer face visible ? (o/n) : ").strip().lower()
+    for i in sorted(idx_main, reverse=True):
+        print(f"{joueur.main[i].nom} est sacrifiée.")
         joueur.main.pop(i)
-    for i in sorted(indices_exposition_a_retirer, reverse=True):
+    for i in sorted(idx_expo, reverse=True):
         perdue = joueur.exposition.pop(i)
         print(f"{perdue.carte.nom} est sacrifiée.")
-    joueur.exposition.append(Unite(cible, cible.vie, True))
+    joueur.exposition.append(Unite(cible, cible.vie, True, face in ("o", "oui", "y", "yes")))
     joueur.cartes_jouees_ce_tour += 1
     print(f"Invocation réussie : {cible.nom} rejoint votre exposition et peut attaquer maintenant.")
 
@@ -241,12 +219,19 @@ def attaquer(joueur, ia):
     if ia.exposition:
         print("Œuvres adverses :")
         for i, u in enumerate(ia.exposition, 1):
-            print(f" {i}. {u.carte.nom} — attaque {u.carte.attaque}, vie {u.vie}")
+            if u.visible:
+                print(f" {i}. {u.carte.nom} — attaque {u.carte.attaque}, vie {u.vie}")
+            else:
+                print(f" {i}. Carte face cachée")
         cible = input("Numéro de la cible : ").strip()
         if not cible.isdigit() or not 1 <= int(cible) <= len(ia.exposition):
             print("Cible invalide : l'attaque est perdue.")
             return
         defense = ia.exposition[int(cible) - 1]
+        attaquante.visible = True
+        if not defense.visible:
+            defense.visible = True
+            print(f"La carte cachée était {defense.carte.nom} !")
         defense.vie -= attaquante.carte.attaque
         attaquante.vie -= defense.carte.attaque
         print(f"Échange de coups ! {defense.carte.nom} perd {attaquante.carte.attaque} PV.")
@@ -331,7 +316,13 @@ def partie():
           else "\nDÉFAITE… L'IA a pris le contrôle des expositions.")
 
 if __name__ == "__main__":
-    try:
-        partie()
-    except (KeyboardInterrupt, EOFError):
-        print("\nPartie interrompue. Merci pour la visite !")
+    if "--console" in sys.argv:
+        try:
+            partie()
+        except (KeyboardInterrupt, EOFError):
+            print("\nPartie interrompue. Merci pour la visite !")
+    else:
+        # Le lancement habituel ouvre directement le GUI.
+        from tcg_gui import main as lancer_gui
+
+        lancer_gui()
