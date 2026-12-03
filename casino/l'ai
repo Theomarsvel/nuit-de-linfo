@@ -1,0 +1,90 @@
+"""Battle AI for the Carte, Unite, and Joueur classes in tcg.py.
+
+Use it from tcg.py by importing ``jouer_tour_ia`` and calling
+``jouer_tour_ia(ia, joueur)`` at the end of the human player's turn.
+The module uses duck typing, so it avoids a circular import with tcg.py.
+"""
+
+from dataclasses import dataclass
+
+
+@dataclass
+class _UniteIA:
+    carte: object
+    vie: int
+    peut_attaquer: bool = True
+
+
+def _best_card(cards, energy):
+    """Choose an affordable card, valuing stats and efficient cost."""
+    playable = [card for card in cards if card.cout <= energy]
+    if not playable:
+        return None
+    return max(
+        playable,
+        key=lambda card: (
+            card.attaque + card.vie,
+            card.attaque,
+            -card.cout,
+        ),
+    )
+
+
+def _best_target(attacker, targets):
+    """Prefer a kill, then a favorable trade, then the weakest defender."""
+    def score(target):
+        killed = attacker.carte.attaque >= target.vie
+        survives = target.carte.attaque < attacker.vie
+        return (
+            int(killed),
+            int(survives),
+            -target.vie,
+            target.carte.attaque,
+        )
+
+    return max(targets, key=score)
+
+
+def jouer_tour_ia(ia, joueur):
+    """Play one complete AI turn using the game's existing object classes.
+
+    The AI gains energy, draws, plays its strongest affordable card, and has
+    every ready unit attack. It removes units when their health reaches zero.
+    """
+    ia.energie_max = min(10, ia.energie_max + 1)
+    ia.energie = ia.energie_max
+
+    carte_piochee = ia.piocher()
+    if carte_piochee:
+        ia.main.append(carte_piochee)
+
+    for unite in ia.exposition:
+        unite.peut_attaquer = True
+
+    if len(ia.exposition) < 4:
+        carte = _best_card(ia.main, ia.energie)
+        if carte is not None:
+            ia.main.remove(carte)
+            ia.energie -= carte.cout
+            ia.exposition.append(_UniteIA(carte, carte.vie, True))
+            print(f"L'IA expose {carte.nom} ({carte.annee}).")
+
+    for unite in list(ia.exposition):
+        if not unite.peut_attaquer:
+            continue
+        unite.peut_attaquer = False
+
+        if joueur.exposition:
+            cible = _best_target(unite, joueur.exposition)
+            cible.vie -= unite.carte.attaque
+            unite.vie -= cible.carte.attaque
+            print(f"L'IA attaque {cible.carte.nom} avec {unite.carte.nom}.")
+            if cible.vie <= 0:
+                joueur.exposition.remove(cible)
+                print(f"Votre {cible.carte.nom} rejoint les archives.")
+            if unite.vie <= 0:
+                ia.exposition.remove(unite)
+                print(f"{unite.carte.nom} de l'IA est détruite.")
+        else:
+            joueur.points_vie -= unite.carte.attaque
+            print(f"L'IA inflige {unite.carte.attaque} dégâts directs.")
