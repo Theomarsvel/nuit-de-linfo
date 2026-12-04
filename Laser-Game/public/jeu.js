@@ -184,7 +184,9 @@ function franchirPorte(porte, pointsGagnes) {
     if (salleActuelle === "sortie") {
         partieTerminee = true;
         clearInterval(chronometre);
-        alert("Tu es libéré !");
+
+        const tempsRestant = Math.max(0, Math.ceil((finPrevue - Date.now()) / 1000));
+        demanderPseudo(tempsRestant);
     }
 }
 
@@ -229,8 +231,56 @@ function lancerDefiMemoire(porte) {
     }, 3000);
 }
 
+// Les salles sont rangées selon leur position sur le plan.
+const planSalles = [
+    ["entree", "archives", "relais", "belvedere"],
+    ["atelier", "sasBleu", "noyau", "observatoire"],
+    ["reserve", "prisme", "terminal", "abri"],
+    ["chaufferie", "passerelle", "balise", "sortie"]
+];
+
+const sallesVisitees = new Set();
+const plan2D = document.querySelector("#plan-2d");
+const grillePlan = document.querySelector("#grille-plan");
+
+function afficherPlan() {
+    plan2D.hidden = false;
+
+    // Crée les cases au premier affichage.
+    if (grillePlan.children.length === 0) {
+        for (const id of planSalles.flat()) {
+            const casePlan = document.createElement("div");
+            casePlan.classList.add("case-plan");
+            casePlan.dataset.salle = id;
+            grillePlan.append(casePlan);
+        }
+    }
+
+    const ancienneCase = grillePlan.querySelector(".actuelle");
+    if (ancienneCase) {
+        ancienneCase.classList.remove("actuelle");
+        ancienneCase.removeAttribute("aria-current");
+    }
+
+    const nouvelleCase = grillePlan.querySelector(
+        `[data-salle="${salleActuelle}"]`
+    );
+
+    if (!sallesVisitees.has(salleActuelle)) {
+        sallesVisitees.add(salleActuelle);
+        nouvelleCase.textContent = salleActuelle === "sortie"
+            ? "Sortie"
+            : salles[salleActuelle].nom;
+        nouvelleCase.classList.add("visitee");
+    }
+
+    nouvelleCase.classList.add("actuelle");
+    nouvelleCase.setAttribute("aria-current", "location");
+}
+
 function afficherSalle() {
     const salle = salles[salleActuelle];
+    afficherPlan();
 
     titreSalle.textContent = salle.nom;
     texteScore.textContent = `Score : ${score} points`;
@@ -284,3 +334,93 @@ boutonDemarrer.addEventListener("click", () => {
     actualiserChrono();
     chronometre = setInterval(actualiserChrono, 250);
 });
+
+const listeClassement = document.querySelector("#liste-classement");
+const statutClassement = document.querySelector("#statut-classement");
+
+function afficherClassement(scores) {
+    listeClassement.replaceChildren();
+    statutClassement.textContent = scores.length ? "" : "Aucun score enregistré.";
+
+    for (const resultat of scores) {
+        const ligne = document.createElement("li");
+        ligne.textContent =
+            `${resultat.pseudo} — ${resultat.score} points · ${resultat.tempsRestant} s restantes`;
+        listeClassement.append(ligne);
+    }
+}
+
+async function chargerClassement() {
+    try {
+        const reponse = await fetch("/api/classement");
+        if (!reponse.ok) throw new Error("Chargement impossible");
+        afficherClassement(await reponse.json());
+    } catch {
+        statutClassement.textContent = "Le classement est indisponible.";
+    }
+}
+
+function demanderPseudo(tempsRestant) {
+    const fenetre = document.createElement("dialog");
+
+    fenetre.innerHTML = `
+        <form>
+            <h2>Tu es libéré !</h2>
+            <p>Ton score est de ${score} points.</p>
+
+            <label>
+                Pseudo
+                <input name="pseudo" maxlength="20" required autofocus>
+            </label>
+
+            <button type="submit">Enregistrer mon score</button>
+            <button type="button" class="fermer">Fermer</button>
+        </form>
+    `;
+
+    const formulaire = fenetre.querySelector("form");
+    const champ = formulaire.elements.namedItem("pseudo");
+
+    champ.addEventListener("input", () => champ.setCustomValidity(""));
+
+    formulaire.addEventListener("submit", (event) => {
+        event.preventDefault();
+
+        const pseudo = champ.value.trim();
+
+        if (!pseudo) {
+            champ.setCustomValidity("Entre un pseudo.");
+            champ.reportValidity();
+            return;
+        }
+
+        fenetre.close();
+        enregistrerScore(pseudo, tempsRestant);
+    });
+
+    fenetre.querySelector(".fermer").addEventListener("click", () => {
+        fenetre.close();
+    });
+
+    fenetre.addEventListener("close", () => fenetre.remove(), { once: true });
+    document.body.append(fenetre);
+    fenetre.showModal();
+}
+
+async function enregistrerScore(pseudo, tempsRestant) {
+
+    try {
+        const reponse = await fetch("/api/classement", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ pseudo, score, tempsRestant })
+        });
+
+        if (!reponse.ok) throw new Error("Enregistrement impossible");
+        afficherClassement(await reponse.json());
+    } catch {
+        statutClassement.textContent = "Le score n’a pas pu être enregistré.";
+    }
+}
+
+chargerClassement();

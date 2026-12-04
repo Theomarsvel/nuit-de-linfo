@@ -1,4 +1,4 @@
-section{
+section {
     margin: 2.5%;
 }
 
@@ -165,4 +165,68 @@ button:focus-visible {
 
 #regles[hidden] {
     display: none;
+}
+
+#plan-2d {
+    grid-column: 1 / -1;
+}
+
+#plan-2d[hidden] {
+    display: none;
+}
+
+#grille-plan {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.35rem;
+    max-width: 600px;
+}
+
+.case-plan {
+    display: grid;
+    place-items: center;
+    min-height: 3rem;
+    padding: 0.25rem;
+    border: 1px dashed #258BEF;
+    border-radius: 0.35rem;
+    text-align: center;
+    font-size: clamp(0.7rem, 2vw, 0.95rem);
+    overflow-wrap: anywhere;
+}
+
+.case-plan.visitee {
+    border-style: solid;
+    background: #F3D498;
+    color: #144682;
+}
+
+.case-plan.actuelle {
+    border: 2px solid #F3D498;
+    background: #49902F;
+    color: #071321;
+    font-weight: bold;
+}
+
+.case-plan:not(.visitee) {
+    visibility: hidden;
+}
+
+.case-plan.visitee {
+    animation: dessinerSalle 450ms ease-out both;
+}
+
+@keyframes dessinerSalle {
+    from {
+        clip-path: inset(0 100% 0 0);
+    }
+
+    to {
+        clip-path: inset(0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .case-plan.visitee {
+        animation: none;
+    }
 }
