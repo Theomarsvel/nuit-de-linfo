@@ -6,6 +6,8 @@ The module uses duck typing, so it avoids a circular import with tcg.py.
 """
 
 from dataclasses import dataclass
+import random
+from jackpot import verifier_jackpot
 
 
 @dataclass
@@ -31,7 +33,7 @@ def _best_card(cards, energy):
     )
 
 
-def _invoke_special(ia):
+def _invoke_special(ia, joueur):
     """Summon a special card by sacrificing exactly two or three cards."""
     candidates = sorted(
         ia.invocables,
@@ -48,6 +50,13 @@ def _invoke_special(ia):
             continue
         materials.sort(key=lambda item: item[2])
         chosen = materials[:count]
+        if len(ia.exposition) >= 4 and not any(zone == "expo" for zone, _, _ in chosen):
+            weakest_board = min(
+                (("expo", i, unit.carte.attaque + unit.vie)
+                 for i, unit in enumerate(ia.exposition)),
+                key=lambda item: item[2],
+            )
+            chosen[-1] = weakest_board
         expo_indices = [i for zone, i, _ in chosen if zone == "expo"]
         if len(ia.exposition) - len(expo_indices) >= 4:
             continue
@@ -58,14 +67,22 @@ def _invoke_special(ia):
             sacrificed = ia.exposition.pop(i)
             print(f"L'IA sacrifie {sacrificed.carte.nom}.")
         ia.exposition.append(_UniteIA(target, target.vie, True))
+        message = verifier_jackpot(ia, joueur)
         ia.invocables.remove(target)
         kind = "mythique" if target.rarete == "Mythique" else "légendaire"
         print(f"L'IA invoque {target.nom} ({kind}) !")
+        if message:
+            print(message)
         return True
     return False
 
+
 def _best_target(attacker, targets):
     """Prefer a kill, then a favorable trade, then the weakest defender."""
+    if any(not target.visible for target in targets):
+        # Hidden cards can be attacked, but their stats are unknown to the AI.
+        return random.choice(targets)
+
     def score(target):
         killed = attacker.carte.attaque >= target.vie
         survives = target.carte.attaque < attacker.vie
@@ -82,11 +99,11 @@ def _best_target(attacker, targets):
 def jouer_tour_ia(ia, joueur):
     """Play one complete AI turn using the game's existing object classes.
 
-    The AI gains energy, draws, plays its strongest affordable card, and has
-    every ready unit attack. It removes units when their health reaches zero.
+    The AI draws, plays its strongest affordable cards with the energy already
+    synchronized for the round, and has every ready unit attack. It removes
+    units when their health reaches zero.
     """
-    ia.energie_max = min(10, ia.energie_max + 1)
-    ia.energie = ia.energie_max
+    ia.cartes_jouees_ce_tour = 0
 
     for _ in range(2):
         if len(ia.main) >= 10:
@@ -99,19 +116,28 @@ def jouer_tour_ia(ia, joueur):
         unite.peut_attaquer = True
 
     for _ in range(2):
+        if ia.cartes_jouees_ce_tour >= 2:
+            break
+        if _invoke_special(ia, joueur):
+            ia.cartes_jouees_ce_tour += 1
+            continue
         if len(ia.exposition) >= 4:
             break
-        if _invoke_special(ia):
-            continue
         carte = _best_card(ia.main, ia.energie)
         if carte is None:
             break
         ia.main.remove(carte)
         ia.energie -= carte.cout
         ia.exposition.append(_UniteIA(carte, carte.vie, True))
+        message = verifier_jackpot(ia, joueur)
+        ia.cartes_jouees_ce_tour += 1
         print(f"L'IA expose {carte.nom} ({carte.annee}).")
+        if message:
+            print(message)
 
     for unite in list(ia.exposition):
+        if joueur.points_vie <= 0:
+            break
         if not unite.peut_attaquer:
             continue
         unite.peut_attaquer = False
@@ -134,4 +160,4 @@ def jouer_tour_ia(ia, joueur):
         else:
             unite.visible = True
             joueur.points_vie -= unite.carte.attaque
-            print(f"L'IA inflige {unite.carte.attaque} dégâts directs.")
+            print(f"L'IA inflige {unite.carte.attaque} dégâts directs.")    

@@ -1,10 +1,10 @@
 """Interface graphique Tkinter du TCG « Musée du Futur ».
 
-Lancer avec :  python tcg_gui.py
-(tcg.py, tcg_ai.py et tcg_card_layout.py doivent être dans le même dossier.)
+Lancer avec :  python tcg_gui.py  (ou ``python tcg.py``)
+(tcg.py, tcg_ai.py, tcg_card_layout.py et hud.py doivent être dans le même dossier.)
 
 Commandes (tout se fait à la souris) :
-- Clic sur une carte COMMUNE de la main : l'exposer (coûte de l'énergie).
+- Clic sur une carte non spéciale de la main : la poser (coûte de l'énergie).
 - Bouton « Invoquer » : choisir une carte spéciale, puis sacrifier exactement
   2 cartes pour une légendaire ou 3 pour une mythique (main ou exposition).
 - Clic sur une de vos œuvres « PRÊTE » : la sélectionner pour attaquer, puis clic
@@ -13,21 +13,29 @@ Commandes (tout se fait à la souris) :
 - Clic droit ou bouton « Annuler » : annule la sélection.
 """
 import contextlib
+from dataclasses import replace
 import io
 import os
+import random
 import sys
 import tkinter as tk
 from tkinter import messagebox, simpledialog
-from dataclasses import replace
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from tcg import Joueur, Unite  # noqa: E402
+from hud import draw_hud  # noqa: E402
+from tcg import Joueur, Unite, ouvrir_page_404, preparer_mana  # noqa: E402
 from tcg_ai import jouer_tour_ia  # noqa: E402
 from tcg_card_layout import CardStyle, draw_card, draw_card_back  # noqa: E402
+from jackpot import verifier_jackpot  # noqa: E402
 
-BORDURES = {"Commune": "#d8b76a", "Rare": "#54a9ff", "Épique": "#d96bff",
-            "Légendaire": "#ff9d3c", "Mythique": "#f04c9b"}
+BORDURES = {
+    "Commune": "#d8b76a",
+    "Rare": "#54a9ff",
+    "Épique": "#d96bff",
+    "Légendaire": "#ff9d3c",
+    "Mythique": "#f04c9b",
+}
 FOND = "#0b1020"
 LARGEUR, HAUTEUR = 1280, 635
 
@@ -39,8 +47,10 @@ Y_INFO, Y_MON_BOARD, Y_HAND = 234, 262, 458
 
 
 def style(rarete, couleur_selection="#54e6d0"):
-    return CardStyle(border=BORDURES.get(rarete, BORDURES["Commune"]),
-                     selected_border=couleur_selection)
+    return CardStyle(
+        border=BORDURES.get(rarete, BORDURES["Commune"]),
+        selected_border=couleur_selection,
+    )
 
 
 class JeuGUI:
@@ -48,30 +58,52 @@ class JeuGUI:
         self.root = root
         root.title("Musée du Futur — Archives en duel")
         root.configure(bg=FOND)
-        self.canvas = tk.Canvas(root, width=LARGEUR, height=HAUTEUR, bg=FOND,
-                                highlightthickness=0)
+        self.canvas = tk.Canvas(
+            root, width=LARGEUR, height=HAUTEUR, bg=FOND, highlightthickness=0
+        )
         self.canvas.pack(padx=8, pady=(8, 0))
         self.canvas.bind("<Button-1>", self.on_click)
         self.canvas.bind("<Button-3>", lambda e: self.annuler())
-        self.statut = tk.Label(root, text="", bg=FOND, fg="#fff4d2", anchor="w",
-                               font=("TkDefaultFont", 11, "bold"))
+        self.statut = tk.Label(
+            root,
+            text="",
+            bg=FOND,
+            fg="#fff4d2",
+            anchor="w",
+            font=("TkDefaultFont", 11, "bold"),
+        )
         self.statut.pack(fill="x", padx=12, pady=(4, 0))
         barre = tk.Frame(root, bg=FOND)
         barre.pack(fill="x", padx=12, pady=4)
-        self.btn_fin = tk.Button(barre, text="Fin du tour", width=14,
-                                 command=self.fin_du_tour)
+        self.btn_fin = tk.Button(
+            barre, text="Fin du tour", width=14, command=self.fin_du_tour
+        )
         self.btn_fin.pack(side="left")
-        self.btn_confirmer = tk.Button(barre, text="Confirmer l'invocation",
-                                       command=self.confirmer_invocation)
-        self.btn_invoquer = tk.Button(barre, text="Invoquer",
-                                      command=self.choisir_invocation)
+        self.btn_confirmer = tk.Button(
+            barre, text="Confirmer l'invocation", command=self.confirmer_invocation
+        )
+        self.btn_invoquer = tk.Button(
+            barre, text="Invoquer", command=self.choisir_invocation
+        )
         self.btn_invoquer.pack(side="left", padx=(8, 0))
         self.btn_annuler = tk.Button(barre, text="Annuler", command=self.annuler)
-        self.btn_nouvelle = tk.Button(barre, text="Nouvelle partie",
-                                      command=self.nouvelle_partie)
+        self.btn_nouvelle = tk.Button(
+            barre, text="Nouvelle partie", command=self.nouvelle_partie
+        )
         self.btn_nouvelle.pack(side="right")
-        self.journal = tk.Text(root, height=7, bg="#111a30", fg="#e5edf8",
-                               wrap="word", state="disabled")
+        self.btn_aide = tk.Button(
+            barre, text="?", width=3, font=("TkDefaultFont", 11, "bold"),
+            command=self.ouvrir_aide,
+        )
+        self.btn_aide.pack(side="right", padx=(0, 8))
+        self.journal = tk.Text(
+            root,
+            height=7,
+            bg="#111a30",
+            fg="#e5edf8",
+            wrap="word",
+            state="disabled",
+        )
         self.journal.pack(fill="x", padx=12, pady=(0, 10))
         self.nouvelle_partie()
 
@@ -80,6 +112,7 @@ class JeuGUI:
         self.joueur, self.ia = Joueur("Vous"), Joueur("IA du musée")
         self.tour = 0
         self.fin = False
+        self.masque_visible = False
         self.reinitialiser_selection()
         self.journal.configure(state="normal")
         self.journal.delete("1.0", "end")
@@ -89,10 +122,10 @@ class JeuGUI:
         self.dessiner()
 
     def reinitialiser_selection(self):
-        self.mode = "normal"          # ou "invocation"
+        self.mode = "normal"  # ou "invocation"
         self.attaquant = None
         self.invoc_cible = None
-        self.sacrifices = set()       # {("main", i) / ("expo", i)}
+        self.sacrifices = set()  # {("main", i) / ("expo", i)}
 
     def annee(self):
         return min(2006 + (self.tour - 1) * 2, 2046)
@@ -100,8 +133,9 @@ class JeuGUI:
     def debut_tour(self):
         j = self.joueur
         self.tour += 1
-        j.energie_max = min(10, j.energie_max + 1)
-        j.energie = j.energie_max
+        # Événement rare : le masque reste visible jusqu'au tour suivant.
+        self.masque_visible = random.randrange(4) == 0
+        preparer_mana(j, self.ia)
         for unite in j.exposition:
             unite.peut_attaquer = True
         j.cartes_jouees_ce_tour = 0
@@ -123,6 +157,11 @@ class JeuGUI:
     def msg(self, texte):
         self.statut.configure(text=texte)
 
+    def ouvrir_aide(self):
+        from regles_tcg import ouvrir_livre
+
+        ouvrir_livre(self.root)
+
     # --------------------------------------------------------- dessin
     def zone(self, x1, y1, x2, y2, kind, i):
         self.zones.append((x1, y1, x2, y2, kind, i))
@@ -134,27 +173,39 @@ class JeuGUI:
         j, ia = self.joueur, self.ia
         face_ciblable = self.attaquant is not None and not ia.exposition
 
-        # Barre de l'IA (cliquable pour l'attaque directe)
-        c.create_rectangle(10, Y_IA_BAR, LARGEUR - 10, Y_IA_BAR + 32,
-                           fill="#3a1a24" if face_ciblable else "#17243b",
-                           outline="#ff7a7a" if face_ciblable else "#405675", width=2)
-        texte = (f"IA du musée — {ia.points_vie} PV   |   main : {len(ia.main)}   |   "
-                 f"pioche : {len(ia.deck)}")
-        if face_ciblable:
-            texte += "   >>> CLIQUEZ ICI POUR ATTAQUER DIRECTEMENT <<<"
-        c.create_text(LARGEUR / 2, Y_IA_BAR + 16, text=texte, fill="#fff4d2",
-                      font=("TkDefaultFont", 12, "bold"))
+        # HUD de l'IA (cliquable pour l'attaque directe).
+        draw_hud(
+            c,
+            ia,
+            x=10,
+            y=Y_IA_BAR,
+            width=LARGEUR - 20,
+            height=32,
+            title="IA du musée",
+            accent="#ff7a7a",
+            extra="CLIQUEZ POUR ATTAQUER" if face_ciblable else "",
+            highlighted=face_ciblable,
+            tag="hud-ia",
+            pioches=max(0, self.tour - 1),
+        )
         self.zone(10, Y_IA_BAR, LARGEUR - 10, Y_IA_BAR + 32, "face", 0)
 
         self.dessiner_exposition(ia, Y_IA_BOARD, "enemy")
 
-        # Barre d'infos du joueur
-        c.create_text(
-            LARGEUR / 2, Y_INFO + 14,
-            text=(f"Vous — {j.points_vie} PV   |   énergie {j.energie}/{j.energie_max}   |   "
-                  f"cartes jouées {j.cartes_jouees_ce_tour}/2   |   "
-                  f"tour {self.tour} — année {self.annee()}"),
-            fill="#54e6d0", font=("TkDefaultFont", 12, "bold"))
+        # HUD du joueur.
+        draw_hud(
+            c,
+            j,
+            x=10,
+            y=Y_INFO,
+            width=LARGEUR - 20,
+            height=28,
+            title="Vous",
+            accent="#54e6d0",
+            extra=f"TOUR {self.tour} · {self.annee()} · {j.cartes_jouees_ce_tour}/2 CARTES",
+            tag="hud-joueur",
+            pioches=max(0, self.tour - 1),
+        )
         self.dessiner_exposition(j, Y_MON_BOARD, "mine")
 
         # Main
@@ -162,40 +213,90 @@ class JeuGUI:
             x = 12 + i * (HAND_W + HAND_GAP)
             sel_couleur = "#54e6d0"
             selected = False
-            if self.mode == "invocation":
-                if ("main", i) in self.sacrifices:
-                    selected, sel_couleur = True, "#ff5c5c"
-            draw_card(c, carte, x, Y_HAND, HAND_W, HAND_H, selected=selected,
-                      style=style(carte.rarete, sel_couleur), tag=f"main-{i}")
+            if self.mode == "invocation" and ("main", i) in self.sacrifices:
+                selected, sel_couleur = True, "#ff5c5c"
+            draw_card(
+                c,
+                carte,
+                x,
+                Y_HAND,
+                HAND_W,
+                HAND_H,
+                selected=selected,
+                style=style(carte.rarete, sel_couleur),
+                tag=f"main-{i}",
+            )
             if self.mode == "normal" and carte.cout > j.energie:
-                c.create_rectangle(x, Y_HAND, x + HAND_W, Y_HAND + HAND_H,
-                                   fill="black", stipple="gray50", outline="")
+                c.create_rectangle(
+                    x,
+                    Y_HAND,
+                    x + HAND_W,
+                    Y_HAND + HAND_H,
+                    fill="black",
+                    stipple="gray50",
+                    outline="",
+                )
             if self.mode == "invocation" and ("main", i) in self.sacrifices:
                 self.etiquette(x, Y_HAND, HAND_W, HAND_H, "SACRIFICE", "#ff5c5c")
             self.zone(x, Y_HAND, x + HAND_W, Y_HAND + HAND_H, "hand", i)
+
         if not j.main:
-            c.create_text(LARGEUR / 2, Y_HAND + 80, text="Votre main est vide.",
-                          fill="white", font=("TkDefaultFont", 14))
+            c.create_text(
+                LARGEUR / 2,
+                Y_HAND + 80,
+                text="Votre main est vide.",
+                fill="white",
+                font=("TkDefaultFont", 14),
+            )
 
         if self.fin:
-            c.create_rectangle(0, 200, LARGEUR, 400, fill="black", stipple="gray50", outline="")
+            c.create_rectangle(
+                0, 200, LARGEUR, 400, fill="black", stipple="gray50", outline=""
+            )
             gagne = ia.points_vie <= 0
-            c.create_text(LARGEUR / 2, 280,
-                          text="VICTOIRE ! Archives préservées." if gagne
-                          else "DÉFAITE... L'IA a pris le contrôle.",
-                          fill="#82e0a1" if gagne else "#ff7a7a",
-                          font=("TkDefaultFont", 30, "bold"))
-            c.create_text(LARGEUR / 2, 330, text="Cliquez sur « Nouvelle partie » pour rejouer.",
-                          fill="white", font=("TkDefaultFont", 14))
+            c.create_text(
+                LARGEUR / 2,
+                280,
+                text="VICTOIRE ! Archives préservées."
+                if gagne
+                else "DÉFAITE... L'IA a pris le contrôle.",
+                fill="#82e0a1" if gagne else "#ff7a7a",
+                font=("TkDefaultFont", 30, "bold"),
+            )
+            c.create_text(
+                LARGEUR / 2,
+                330,
+                text="Cliquez sur « Nouvelle partie » pour rejouer.",
+                fill="white",
+                font=("TkDefaultFont", 14),
+            )
+        elif self.masque_visible:
+            # Zone libre à droite des expositions : cliquer le masque ouvre la 404.
+            x1, y1, x2, y2 = LARGEUR - 86, 174, LARGEUR - 18, 230
+            c.create_rectangle(
+                x1, y1, x2, y2, fill="#321e29", outline="#ff4fa3", width=2,
+                tags=("masque-secret",),
+            )
+            c.create_text(
+                (x1 + x2) / 2, y1 + 20, text="🎭", fill="#fff4d2",
+                font=("TkDefaultFont", 23), tags=("masque-secret",),
+            )
+            c.create_text(
+                (x1 + x2) / 2, y1 + 44, text="TOUCHE-MOI", fill="#ffb3d2",
+                font=("TkDefaultFont", 7, "bold"), tags=("masque-secret",),
+            )
+            self.zone(x1, y1, x2, y2, "masque-secret", 0)
         self.maj_boutons()
 
     def etiquette(self, x, y, w, h, texte, couleur):
         cy = y + int(h * 0.25) + int(h * 0.37) // 2
         c = self.canvas
-        c.create_rectangle(x + 8, cy - 12, x + w - 8, cy + 12, fill="#17243b",
-                           outline=couleur, width=1)
-        c.create_text(x + w / 2, cy, text=texte, fill=couleur,
-                      font=("TkDefaultFont", 10, "bold"))
+        c.create_rectangle(
+            x + 8, cy - 12, x + w - 8, cy + 12, fill="#17243b", outline=couleur, width=1
+        )
+        c.create_text(
+            x + w / 2, cy, text=texte, fill=couleur, font=("TkDefaultFont", 10, "bold")
+        )
 
     def dessiner_exposition(self, joueur, y, camp):
         c = self.canvas
@@ -203,10 +304,15 @@ class JeuGUI:
         for slot in range(4):
             x = x0 + slot * (BOARD_W + BOARD_GAP)
             if slot >= len(joueur.exposition):
-                c.create_rectangle(x, y, x + BOARD_W, y + BOARD_H, outline="#405675",
-                                   dash=(4, 4))
-                c.create_text(x + BOARD_W / 2, y + BOARD_H / 2, text="emplacement libre",
-                              fill="#405675")
+                c.create_rectangle(
+                    x, y, x + BOARD_W, y + BOARD_H, outline="#405675", dash=(4, 4)
+                )
+                c.create_text(
+                    x + BOARD_W / 2,
+                    y + BOARD_H / 2,
+                    text="emplacement libre",
+                    fill="#405675",
+                )
                 continue
             unite = joueur.exposition[slot]
             carte = replace(unite.carte, vie=unite.vie)
@@ -217,15 +323,31 @@ class JeuGUI:
                 elif self.mode == "invocation" and ("expo", slot) in self.sacrifices:
                     selected, couleur = True, "#ff5c5c"
             elif self.attaquant is not None:
-                selected, couleur = True, "#ff5c5c"   # cible possible
+                selected, couleur = True, "#ff5c5c"  # cible possible
             if not unite.visible:
                 draw_card_back(c, x, y, BOARD_W, BOARD_H, tag=f"{camp}-{slot}")
                 if selected:
-                    c.create_rectangle(x, y, x + BOARD_W, y + BOARD_H,
-                                       outline=couleur, width=4, tags=(f"{camp}-{slot}",))
+                    c.create_rectangle(
+                        x,
+                        y,
+                        x + BOARD_W,
+                        y + BOARD_H,
+                        outline=couleur,
+                        width=4,
+                        tags=(f"{camp}-{slot}",),
+                    )
             else:
-                draw_card(c, carte, x, y, BOARD_W, BOARD_H, selected=selected,
-                          style=style(unite.carte.rarete, couleur), tag=f"{camp}-{slot}")
+                draw_card(
+                    c,
+                    carte,
+                    x,
+                    y,
+                    BOARD_W,
+                    BOARD_H,
+                    selected=selected,
+                    style=style(unite.carte.rarete, couleur),
+                    tag=f"{camp}-{slot}",
+                )
             if camp == "mine":
                 if self.mode == "invocation" and ("expo", slot) in self.sacrifices:
                     self.etiquette(x, y, BOARD_W, BOARD_H, "SACRIFICE", "#ff5c5c")
@@ -251,6 +373,12 @@ class JeuGUI:
             return
         for x1, y1, x2, y2, kind, i in reversed(self.zones):
             if x1 <= event.x <= x2 and y1 <= event.y <= y2:
+                if kind == "masque-secret":
+                    ouvrir_page_404()
+                    self.nouvelle_partie()
+                    self.log("Masque touché : page 404 ouverte, nouvelle partie lancée dans ce GUI.")
+                    self.msg("Page 404 ouverte — la nouvelle partie est prête dans cette fenêtre.")
+                    return
                 self.clic(kind, i)
                 break
         self.dessiner()
@@ -269,7 +397,6 @@ class JeuGUI:
                 self.basculer_sacrifice(("expo", i))
             return
         if kind == "hand":
-            carte = j.main[i]
             self.exposer(i)
         elif kind == "mine":
             unite = j.exposition[i]
@@ -284,8 +411,10 @@ class JeuGUI:
                 self.msg("Attaque annulée.")
             else:
                 self.attaquant = unite
-                self.msg("Cliquez sur une œuvre adverse (rouge)"
-                         + (" ou sur la barre de l'IA." if not ia.exposition else "."))
+                self.msg(
+                    "Cliquez sur une œuvre adverse (rouge)"
+                    + (" ou sur la barre de l'IA." if not ia.exposition else ".")
+                )
         elif kind == "enemy":
             if self.attaquant is None:
                 self.msg("Sélectionnez d'abord une de vos œuvres PRÊTES.")
@@ -308,7 +437,9 @@ class JeuGUI:
         elif len(j.exposition) >= 4:
             self.msg("Votre exposition est complète (4 cartes maximum).")
         elif carte.cout > j.energie:
-            self.msg(f"Pas assez d'énergie ({carte.cout} requis, {j.energie} disponible).")
+            self.msg(
+                f"Pas assez d'énergie ({carte.cout} requis, {j.energie} disponible)."
+            )
         else:
             face_visible = messagebox.askyesnocancel(
                 "Position de la carte",
@@ -321,8 +452,19 @@ class JeuGUI:
             j.main.pop(i)
             j.exposition.append(Unite(carte, carte.vie, True, face_visible))
             j.cartes_jouees_ce_tour += 1
-            self.log(f"Vous posez {carte.nom} face {'visible' if face_visible else 'cachée'}.")
-            self.msg(f"{carte.nom} posée face {'visible' if face_visible else 'cachée'}.")
+            self.log(
+                f"Vous posez {carte.nom} face {'visible' if face_visible else 'cachée'}."
+            )
+            self.msg(
+                f"{carte.nom} posée face {'visible' if face_visible else 'cachée'}."
+            )
+            message = verifier_jackpot(j, self.ia)
+            if message:
+                self.log(message)
+                self.msg(message)
+                if self.ia.points_vie <= 0:
+                    self.terminer(True)
+            self.dessiner()
 
     def bornes_sacrifice(self):
         nombre = 2 if self.invoc_cible.rarete == "Légendaire" else 3
@@ -340,8 +482,11 @@ class JeuGUI:
             for i, carte in enumerate(options)
         )
         choix = simpledialog.askinteger(
-            "Invocation", f"Choisissez une carte à invoquer :\n{menu}",
-            parent=self.root, minvalue=1, maxvalue=len(options),
+            "Invocation",
+            f"Choisissez une carte à invoquer :\n{menu}",
+            parent=self.root,
+            minvalue=1,
+            maxvalue=len(options),
         )
         if choix is not None:
             self.demarrer_invocation(options[choix - 1])
@@ -359,10 +504,12 @@ class JeuGUI:
         self.msg_invocation()
 
     def msg_invocation(self):
-        mn, mx = self.bornes_sacrifice()
+        mn, _ = self.bornes_sacrifice()
         carte = self.invoc_cible
-        self.msg(f"Invocation de {carte.nom} : cliquez exactement {mn} cartes à sacrifier "
-                 f"(main ou exposition) — sélection : {len(self.sacrifices)}.")
+        self.msg(
+            f"Invocation de {carte.nom} : cliquez exactement {mn} cartes à sacrifier "
+            f"(main ou exposition) — sélection : {len(self.sacrifices)}."
+        )
 
     def basculer_sacrifice(self, cle):
         _, mx = self.bornes_sacrifice()
@@ -381,8 +528,10 @@ class JeuGUI:
         j = self.joueur
         mn, mx = self.bornes_sacrifice()
         if not mn <= len(self.sacrifices) <= mx:
-            self.msg(f"Sélectionnez exactement {mn} cartes à sacrifier "
-                     f"(actuellement {len(self.sacrifices)}).")
+            self.msg(
+                f"Sélectionnez exactement {mn} cartes à sacrifier "
+                f"(actuellement {len(self.sacrifices)})."
+            )
             return
         idx_main = [i for t, i in self.sacrifices if t == "main"]
         idx_expo = [i for t, i in self.sacrifices if t == "expo"]
@@ -405,9 +554,16 @@ class JeuGUI:
         j.exposition.append(Unite(cible, cible.vie, True, face_visible))
         j.invocables.remove(cible)
         j.cartes_jouees_ce_tour += 1
+        message = verifier_jackpot(j, self.ia)
+        if message:
+            self.log(message)
         self.log(f"Invocation réussie : {cible.nom} ({cible.rarete.lower()}) !")
         self.reinitialiser_selection()
-        self.msg(f"{cible.nom} invoquée face {'visible' if face_visible else 'cachée'}.")
+        self.msg(
+            f"{cible.nom} invoquée face {'visible' if face_visible else 'cachée'}."
+        )
+        if self.ia.points_vie <= 0:
+            self.terminer(True)
         self.dessiner()
 
     def attaquer(self, defense):
@@ -418,7 +574,9 @@ class JeuGUI:
         self.attaquant = None
         if defense is None:
             ia.points_vie -= att.carte.attaque
-            self.log(f"{att.carte.nom} attaque directement : l'IA perd {att.carte.attaque} PV.")
+            self.log(
+                f"{att.carte.nom} attaque directement : l'IA perd {att.carte.attaque} PV."
+            )
             self.msg(f"Attaque directe : -{att.carte.attaque} PV pour l'IA.")
         else:
             defense.vie -= att.carte.attaque
@@ -426,9 +584,11 @@ class JeuGUI:
                 defense.visible = True
                 self.log(f"La carte cachée était {defense.carte.nom} !")
             att.vie -= defense.carte.attaque
-            self.log(f"{att.carte.nom} attaque {defense.carte.nom} : "
-                     f"-{att.carte.attaque} PV pour l'adversaire, "
-                     f"-{defense.carte.attaque} PV pour elle.")
+            self.log(
+                f"{att.carte.nom} attaque {defense.carte.nom} : "
+                f"-{att.carte.attaque} PV pour l'adversaire, "
+                f"-{defense.carte.attaque} PV pour elle."
+            )
             if defense.vie <= 0:
                 ia.exposition.remove(defense)
                 self.log(f"{defense.carte.nom} (IA) rejoint les archives !")
@@ -442,8 +602,11 @@ class JeuGUI:
     def terminer(self, victoire):
         self.fin = True
         self.reinitialiser_selection()
-        self.log("VICTOIRE ! Vous avez préservé les archives du musée." if victoire
-                 else "DÉFAITE… L'IA a pris le contrôle des expositions.")
+        self.log(
+            "VICTOIRE ! Vous avez préservé les archives du musée."
+            if victoire
+            else "DÉFAITE… L'IA a pris le contrôle des expositions."
+        )
         self.msg("Partie terminée.")
 
     def fin_du_tour(self):
@@ -458,6 +621,8 @@ class JeuGUI:
             self.log(ligne)
         if self.joueur.points_vie <= 0:
             self.terminer(False)
+        elif self.ia.points_vie <= 0:
+            self.terminer(True)
         else:
             self.debut_tour()
         self.dessiner()
@@ -465,7 +630,15 @@ class JeuGUI:
 
 def main():
     root = tk.Tk()
-    JeuGUI(root)
+    root.withdraw()
+
+    def commencer_partie():
+        root.deiconify()
+        JeuGUI(root)
+
+    from regles_tcg import ouvrir_livre
+
+    ouvrir_livre(root, on_start=commencer_partie, on_close=root.destroy)
     root.mainloop()
 
 

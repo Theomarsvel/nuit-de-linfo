@@ -1,11 +1,31 @@
 """TCG « Musée du Futur ».
 
-Lancer l'interface graphique : ``python casino/tcg.py``.
-Lancer la version console : ``python casino/tcg.py --console``.
+Lancer l'interface graphique : ``python tcg.py``.
+Lancer la version console : ``python tcg.py --console``.
 """
 from dataclasses import dataclass
 import random
 import sys
+import webbrowser
+from pathlib import Path
+from jackpot import verifier_jackpot
+
+
+def ouvrir_page_404():
+    """Ouvre la page 404 locale du casino dans le navigateur par défaut."""
+    page = Path(__file__).resolve().with_name("404 casino.html")
+    if page.is_file():
+        webbrowser.open(page.as_uri())
+    else:
+        print(f"Page 404 introuvable : {page}")
+
+
+def preparer_mana(*joueurs):
+    """Augmente et remplit le mana de chaque camp au début d'une manche."""
+    for joueur in joueurs:
+        joueur.energie_max = min(10, joueur.energie_max + 1)
+        joueur.energie = joueur.energie_max
+
 
 @dataclass(frozen=True)
 class Carte:
@@ -17,6 +37,7 @@ class Carte:
     categorie: str
     description: str
     rarete: str = "Commune"
+
 
 CARTES = [
     Carte("Smartphone", 2007, 1, 2, 2, "Objet", "L'ordinateur entre dans la poche."),
@@ -57,12 +78,14 @@ CARTES = [
 CARTES_INVOCABLES = [c for c in CARTES if c.rarete in ("Légendaire", "Mythique")]
 CARTES_PIOCHABLES = [c for c in CARTES if c.rarete in ("Commune", "Rare", "Épique")]
 
+
 @dataclass
 class Unite:
     carte: Carte
     vie: int
     peut_attaquer: bool = False
     visible: bool = True
+
 
 class Joueur:
     def __init__(self, nom):
@@ -90,14 +113,19 @@ class Joueur:
 def afficher_main(joueur):
     print("\nVotre main :")
     for i, c in enumerate(joueur.main, 1):
-        print(f" {i}. {c.nom} ({c.annee}) [{c.rarete}] — coût {c.cout}, attaque {c.attaque}, vie {c.vie} | {c.description}")
+        print(
+            f" {i}. {c.nom} ({c.annee}) [{c.rarete}] — énergie {c.cout}, "
+            f"ATQ {c.attaque}, PV {c.vie} | {c.description}"
+        )
 
 
 def afficher_etat(joueur, ia, annee, tour):
-    print(f"\n{'=' * 58}\nTOUR {tour} — Musée, année {annee}\n"
-          f"Vous : {joueur.points_vie} PV | énergie {joueur.energie}/{joueur.energie_max}  ||  "
-          f"IA : {ia.points_vie} PV")
-    for proprietaire, adversaire in ((joueur, ia), (ia, joueur)):
+    print(
+        f"\n{'=' * 58}\nTOUR {tour} — Musée, année {annee}\n"
+        f"Vous : {joueur.points_vie} PV | énergie {joueur.energie}/{joueur.energie_max}  ||  "
+        f"IA : {ia.points_vie} PV | énergie {ia.energie}/{ia.energie_max}"
+    )
+    for proprietaire in (joueur, ia):
         print(f"\nExposition de {proprietaire.nom} :")
         if not proprietaire.exposition:
             print("  (aucune œuvre)")
@@ -106,11 +134,13 @@ def afficher_etat(joueur, ia, annee, tour):
                 print(f"  {i}. Carte face cachée")
                 continue
             etat = "prête" if u.peut_attaquer else "épuisée"
-            print(f"  {i}. {u.carte.nom} [{u.carte.annee}] — ATQ {u.carte.attaque}, "
-                  f"PV {u.vie}/{u.carte.vie} ({etat})")
+            print(
+                f"  {i}. {u.carte.nom} [{u.carte.annee}] — ATQ {u.carte.attaque}, "
+                f"PV {u.vie}/{u.carte.vie} ({etat})"
+            )
 
 
-def jouer_carte(joueur):
+def jouer_carte(joueur, ia):
     if joueur.cartes_jouees_ce_tour >= 2:
         print("Vous avez déjà exposé/invoqué 2 cartes ce tour.")
         return
@@ -132,9 +162,14 @@ def jouer_carte(joueur):
     joueur.energie -= carte.cout
     joueur.main.pop(index)
     face = input("Poser face visible ? (o/n) : ").strip().lower()
-    joueur.exposition.append(Unite(carte, carte.vie, True, face in ("o", "oui", "y", "yes")))
+    joueur.exposition.append(
+        Unite(carte, carte.vie, True, face in ("o", "oui", "y", "yes"))
+    )
     joueur.cartes_jouees_ce_tour += 1
     print(f"Vous exposez {carte.nom}. Elle peut attaquer maintenant avec l’option 2.")
+    message = verifier_jackpot(joueur, ia)
+    if message:
+        print(message)
 
 
 def _lire_indices(prompt, maximum, nombre_min, nombre_max):
@@ -144,22 +179,29 @@ def _lire_indices(prompt, maximum, nombre_min, nombre_max):
         indices = [int(part.strip()) - 1 for part in texte.split(",")]
     except ValueError:
         return None
-    if (not nombre_min <= len(indices) <= nombre_max
-            or len(set(indices)) != len(indices)
-            or any(i < 0 or i >= maximum for i in indices)):
+    if (
+        not nombre_min <= len(indices) <= nombre_max
+        or len(set(indices)) != len(indices)
+        or any(i < 0 or i >= maximum for i in indices)
+    ):
         return None
     return indices
 
 
-def invoquer_carte(joueur):
+def invoquer_carte(joueur, ia):
     """Invoque une carte spéciale en sacrifiant exactement 2 ou 3 cartes."""
     if joueur.cartes_jouees_ce_tour >= 2:
         print("Vous avez déjà exposé/invoqué 2 cartes ce tour.")
         return
     candidates = joueur.invocables
+    if not candidates:
+        print("Aucune carte spéciale disponible à l'invocation.")
+        return
     print("Cartes invocables :")
     for i, carte in enumerate(candidates, 1):
-        print(f" {i}. {carte.nom} [{carte.rarete}] — ATQ {carte.attaque}, PV {carte.vie}")
+        print(
+            f" {i}. {carte.nom} [{carte.rarete}] — ATQ {carte.attaque}, PV {carte.vie}"
+        )
     choix = input("Numéro de la carte à invoquer (Entrée pour annuler) : ").strip()
     if not choix:
         return
@@ -174,10 +216,11 @@ def invoquer_carte(joueur):
         print(f"Il faut {nombre} cartes à sacrifier.")
         return
     print(f"Sacrifiez exactement {nombre} carte(s) :")
-    for i, (zone, index, carte) in enumerate(sacrifices, 1):
+    for i, (zone, _, carte) in enumerate(sacrifices, 1):
         print(f" {i}. [{zone}] {carte.nom} ({carte.rarete})")
-    selection = _lire_indices("Numéros séparés par des virgules : ",
-                              len(sacrifices), nombre, nombre)
+    selection = _lire_indices(
+        "Numéros séparés par des virgules : ", len(sacrifices), nombre, nombre
+    )
     if selection is None:
         print("Sélection invalide.")
         return
@@ -193,9 +236,17 @@ def invoquer_carte(joueur):
     for i in sorted(idx_expo, reverse=True):
         perdue = joueur.exposition.pop(i)
         print(f"{perdue.carte.nom} est sacrifiée.")
-    joueur.exposition.append(Unite(cible, cible.vie, True, face in ("o", "oui", "y", "yes")))
+    joueur.exposition.append(
+        Unite(cible, cible.vie, True, face in ("o", "oui", "y", "yes"))
+    )
+    joueur.invocables.remove(cible)
     joueur.cartes_jouees_ce_tour += 1
-    print(f"Invocation réussie : {cible.nom} rejoint votre exposition et peut attaquer maintenant.")
+    print(
+        f"Invocation réussie : {cible.nom} rejoint votre exposition et peut attaquer maintenant."
+    )
+    message = verifier_jackpot(joueur, ia)
+    if message:
+        print(message)
 
 
 def attaquer(joueur, ia):
@@ -204,7 +255,9 @@ def attaquer(joueur, ia):
         if not joueur.exposition:
             print("Aucune unité à attaquer : exposez d’abord une carte avec l’option 1.")
         else:
-            print("Toutes vos unités ont déjà attaqué ce tour. Elles seront prêtes au prochain tour.")
+            print(
+                "Toutes vos unités ont déjà attaqué ce tour. Elles seront prêtes au prochain tour."
+            )
         return
     for i, u in enumerate(disponibles, 1):
         print(f" {i}. {u.carte.nom} — attaque {u.carte.attaque}")
@@ -220,7 +273,9 @@ def attaquer(joueur, ia):
         print("Œuvres adverses :")
         for i, u in enumerate(ia.exposition, 1):
             if u.visible:
-                print(f" {i}. {u.carte.nom} — attaque {u.carte.attaque}, vie {u.vie}")
+                print(
+                    f" {i}. {u.carte.nom} — attaque {u.carte.attaque}, vie {u.vie}"
+                )
             else:
                 print(f" {i}. Carte face cachée")
         cible = input("Numéro de la cible : ").strip()
@@ -234,7 +289,9 @@ def attaquer(joueur, ia):
             print(f"La carte cachée était {defense.carte.nom} !")
         defense.vie -= attaquante.carte.attaque
         attaquante.vie -= defense.carte.attaque
-        print(f"Échange de coups ! {defense.carte.nom} perd {attaquante.carte.attaque} PV.")
+        print(
+            f"Échange de coups ! {defense.carte.nom} perd {attaquante.carte.attaque} PV."
+        )
         if defense.vie <= 0:
             print(f"{defense.carte.nom} rejoint les archives !")
             ia.exposition.remove(defense)
@@ -248,6 +305,7 @@ def attaquer(joueur, ia):
 
 def tour_ia(ia, joueur):
     from tcg_ai import jouer_tour_ia
+
     jouer_tour_ia(ia, joueur)
 
 
@@ -258,32 +316,51 @@ def afficher_main_graphique(joueur):
 
     largeur_carte, hauteur_carte, ecart = 170, 240, 12
     largeur = max(420, 30 + len(joueur.main) * (largeur_carte + ecart))
-    fenetre = tk.Tk()
+    fenetre = tk.Toplevel() if tk._default_root is not None else tk.Tk()
     fenetre.title(f"Main de {joueur.nom} — Musée du Futur")
     fenetre.configure(bg="#0b1020")
-    canevas = tk.Canvas(fenetre, width=largeur, height=hauteur_carte + 50,
-                        bg="#0b1020", highlightthickness=0)
+    canevas = tk.Canvas(
+        fenetre,
+        width=largeur,
+        height=hauteur_carte + 50,
+        bg="#0b1020",
+        highlightthickness=0,
+    )
     canevas.pack(padx=12, pady=12)
     if joueur.main:
-        draw_hand(canevas, joueur.main, x=15, y=15, card_width=largeur_carte,
-                  card_height=hauteur_carte, gap=ecart)
+        draw_hand(
+            canevas,
+            joueur.main,
+            x=15,
+            y=15,
+            card_width=largeur_carte,
+            card_height=hauteur_carte,
+            gap=ecart,
+        )
     else:
-        canevas.create_text(largeur / 2, 100, text="Votre main est vide.",
-                            fill="white", font=("TkDefaultFont", 14))
-    fenetre.mainloop()
+        canevas.create_text(
+            largeur / 2,
+            100,
+            text="Votre main est vide.",
+            fill="white",
+            font=("TkDefaultFont", 14),
+        )
+    if isinstance(fenetre, tk.Tk):
+        fenetre.mainloop()
 
 
 def partie():
     joueur, ia = Joueur("Vous"), Joueur("IA du musée")
-    print("MUSÉE DU FUTUR — ARCHIVES EN DUEL\n"
-          "Déployez les innovations et défendez votre exposition jusqu'en 2046.\n"
-          "Les technologies après 2026 sont des concepts prospectifs.")
+    print(
+        "MUSÉE DU FUTUR — ARCHIVES EN DUEL\n"
+        "Déployez les innovations et défendez votre exposition jusqu'en 2046.\n"
+        "Les technologies après 2026 sont des concepts prospectifs."
+    )
     tour = 0
     while joueur.points_vie > 0 and ia.points_vie > 0:
         tour += 1
         annee = min(2006 + (tour - 1) * 2, 2046)
-        joueur.energie_max = min(10, joueur.energie_max + 1)
-        joueur.energie = joueur.energie_max
+        preparer_mana(joueur, ia)
         for unite in joueur.exposition:
             unite.peut_attaquer = True
         joueur.cartes_jouees_ce_tour = 0
@@ -297,10 +374,12 @@ def partie():
         afficher_etat(joueur, ia, annee, tour)
         afficher_main(joueur)
         while True:
-            print("\n1) Exposer (max 2/tour)  2) Attaquer  3) Fin du tour  4) Voir les cartes  5) Invocation")
+            print(
+                "\n1) Exposer (max 2/tour)  2) Attaquer  3) Fin du tour  4) Voir les cartes  5) Invocation  6) Page 404"
+            )
             action = input("> ").strip()
             if action == "1":
-                jouer_carte(joueur)
+                jouer_carte(joueur, ia)
             elif action == "2":
                 attaquer(joueur, ia)
             elif action == "3":
@@ -308,17 +387,30 @@ def partie():
             elif action == "4":
                 afficher_main_graphique(joueur)
             elif action == "5":
-                invoquer_carte(joueur)
+                invoquer_carte(joueur, ia)
+            elif action == "6":
+                ouvrir_page_404()
             else:
-                print("Choisissez un nombre de 1 à 5.")
+                print("Choisissez un nombre de 1 à 6.")
+            if joueur.points_vie <= 0 or ia.points_vie <= 0:
+                break
+        if joueur.points_vie <= 0 or ia.points_vie <= 0:
+            break
         tour_ia(ia, joueur)
-    print("\nVICTOIRE ! Vous avez préservé les archives du musée." if ia.points_vie <= 0
-          else "\nDÉFAITE… L'IA a pris le contrôle des expositions.")
+    print(
+        "\nVICTOIRE ! Vous avez préservé les archives du musée."
+        if ia.points_vie <= 0
+        else "\nDÉFAITE… L'IA a pris le contrôle des expositions."
+    )
+
 
 if __name__ == "__main__":
     if "--console" in sys.argv:
         try:
-            partie()
+            from regles_tcg import lire_livre_console
+
+            if lire_livre_console():
+                partie()
         except (KeyboardInterrupt, EOFError):
             print("\nPartie interrompue. Merci pour la visite !")
     else:

@@ -1,7 +1,7 @@
 """Reusable Tkinter card layout for the Musée du Futur TCG.
 
-The optional card-face and card-back assets are loaded from ``assets/`` beside
-this module. The text layout remains usable if either image is missing.
+Card fronts use matching artwork from ``images casino/`` when available;
+card backs continue to use ``assets/backcard.png``.
 """
 
 from __future__ import annotations
@@ -37,16 +37,39 @@ class CardRect:
     height: int = 310
 
 
-_IMAGE_CACHE: dict[tuple[str, int, int], tk.PhotoImage] = {}
+_IMAGE_CACHE: dict[tuple[str, str, int, int], tk.PhotoImage] = {}
+_ART_IMAGE_CACHE: dict[tuple[str, str, int, int], tk.PhotoImage] = {}
+
+_CARD_ART = {
+    "Smartphone": "smartphonejpeg.jpeg",
+    "Lecteur MP3": "mp3.jpeg",
+    "Wi-Fi public": "wifi.jpeg",
+    "Écran tactile": "ecran tactile.jpeg",
+    "Cloud": "cloud.jpeg",
+    "Robot domestique": "Robot domestique.jpeg",
+    "Impression 3D": "impression 3d.jpeg",
+    "Deep learning": "deep learning .jpeg",
+    "Réalité virtuelle": "réalité virtuelle.jpeg",
+    "Véhicule autonome": "véhicule.jpeg",
+    "IA générative": "ia generative.jpeg",
+    "Calcul quantique": "calcul quantique.jpeg",
+    "Jumeau numérique": "Jumeau Numérique.jpeg",
+    "Interface cerveau-machine": "cerveau-machine.jpeg",
+    "Réseau post-quantique": "reseau-post-quantique.jpeg",
+    "Archiviste artificiel": "archive artificielle.jpeg",
+    "Musée vivant": "musé vivant.jpeg",
+}
 
 
-def _card_image(filename: str, width: int, height: int) -> Optional[tk.PhotoImage]:
+def _card_image(filename: str, width: int, height: int,
+                master: Optional[tk.Misc] = None) -> Optional[tk.PhotoImage]:
     """Load and fit a PNG to a canvas card, using Pillow when available."""
     path = Path(__file__).resolve().parent / "assets" / filename
     if not path.is_file() or width <= 0 or height <= 0:
         return None
 
-    key = (str(path), width, height)
+    root_key = str(master.winfo_toplevel()) if master is not None else "default"
+    key = (root_key, str(path), width, height)
     if key in _IMAGE_CACHE:
         return _IMAGE_CACHE[key]
 
@@ -55,15 +78,13 @@ def _card_image(filename: str, width: int, height: int) -> Optional[tk.PhotoImag
             from PIL import Image, ImageOps, ImageTk
 
             with Image.open(path) as source:
-                # Crop slightly to fill compact GUI cards without distorting
-                # the artwork's proportions.
                 image = ImageOps.fit(
                     source.convert("RGBA"), (width, height),
                     method=Image.Resampling.LANCZOS,
                 )
-                photo = ImageTk.PhotoImage(image)
+                photo = ImageTk.PhotoImage(image, master=master)
         except ImportError:
-            original = tk.PhotoImage(file=str(path))
+            original = tk.PhotoImage(file=str(path), master=master)
             factor = max(1, ceil(max(original.width() / width,
                                      original.height() / height)))
             photo = original.subsample(factor, factor)
@@ -76,10 +97,37 @@ def _card_image(filename: str, width: int, height: int) -> Optional[tk.PhotoImag
 
 def _draw_asset(canvas: tk.Canvas, filename: str, x: int, y: int,
                 width: int, height: int, tag: str) -> None:
-    image = _card_image(filename, width, height)
+    image = _card_image(filename, width, height, master=canvas)
     if image is not None:
         canvas.create_image(x + width / 2, y + height / 2, image=image,
                             tags=(tag,))
+
+
+def _draw_card_art(canvas: tk.Canvas, card: Any, x: int, y: int,
+                   width: int, height: int, tag: str) -> None:
+    """Draw a card-specific image on the face, leaving its back untouched."""
+    filename = _CARD_ART.get(str(getattr(card, "nom", "")))
+    if not filename or width <= 0 or height <= 0:
+        return
+    path = Path(__file__).resolve().parent / "images casino" / filename
+    if not path.is_file():
+        return
+    key = (str(canvas.winfo_toplevel()), str(path), width, height)
+    image = _ART_IMAGE_CACHE.get(key)
+    if image is None:
+        try:
+            from PIL import Image, ImageOps, ImageTk
+
+            with Image.open(path) as source:
+                fitted = ImageOps.fit(
+                    source.convert("RGB"), (width, height),
+                    method=Image.Resampling.LANCZOS,
+                )
+                image = ImageTk.PhotoImage(fitted, master=canvas)
+        except (ImportError, OSError, tk.TclError):
+            return
+        _ART_IMAGE_CACHE[key] = image
+    canvas.create_image(x + width / 2, y + height / 2, image=image, tags=(tag,))
 
 
 def _rounded_rectangle(canvas: tk.Canvas, x1: float, y1: float,
@@ -107,11 +155,7 @@ def draw_card(
     style: Optional[CardStyle] = None,
     tag: str = "tcg-card",
 ) -> CardRect:
-    """Draw one existing ``Carte`` object on ``canvas`` and return its bounds.
-
-    ``frontcard.png`` supplies the face background. Both images are optional.
-    Coordinates are the card's top-left corner.
-    """
+    """Draw one existing ``Carte`` object on ``canvas`` and return its bounds."""
     style = style or CardStyle()
     x2, y2 = x + width, y + height
     pad = max(10, int(width * 0.07))
@@ -125,15 +169,18 @@ def draw_card(
         canvas, x, y, x2, y2, style.radius,
         fill=style.background, outline="", tags=(tag,),
     )
-    # Keep the face artwork behind all card information.
     _draw_asset(canvas, "frontcard.png", x + 2, y + 2,
                 max(1, width - 4), max(1, height - 4), tag)
+    art_x = x + pad
+    art_y = y + pad + 25
+    art_width = max(1, width - 2 * pad)
+    art_height = max(1, min(int(height * 0.48), y2 - pad - 38 - art_y))
+    _draw_card_art(canvas, card, art_x, art_y, art_width, art_height, tag)
     _rounded_rectangle(
         canvas, x, y, x2, y2, style.radius,
         fill="", outline=border, width=line_width, tags=(tag,),
     )
 
-    # Header: card name and energy cost.
     canvas.create_text(
         x + pad, y + pad, text=str(card.nom), anchor="nw", width=canvas_width - 38,
         fill=style.title, font=("TkDefaultFont", title_font, "bold"), tags=(tag,),
@@ -146,7 +193,6 @@ def draw_card(
         x2 - pad - 15, y + pad + 13, text=str(card.cout), fill=style.accent,
         font=("TkDefaultFont", body_font, "bold"), tags=(tag,),
     )
-    # Leave the center clear: card text is limited to name and game stats.
     stats_top = y2 - pad - 31
     canvas.create_line(
         x + pad, stats_top - 7, x2 - pad, stats_top - 7,
