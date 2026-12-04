@@ -1,3 +1,5 @@
+import { afficherSalle3D } from "./scene3d.js";
+
 const salles = {
     entree: {
         nom: "Entrée",
@@ -234,8 +236,8 @@ function afficherSalle() {
     for (const porte of salle.portes) {
         const bouton = document.createElement("button");
         bouton.type = "button";
-        bouton.textContent = porte.libelle ?? salles[porte.destination].nom;
-
+        bouton.hidden = true;
+        
         bouton.addEventListener("click", () => {
             if (porte.code) {
                 const saisie = prompt("Entre le code à trois chiffres.");
@@ -259,6 +261,8 @@ function afficherSalle() {
 
         listePortes.append(bouton);
     }
+
+    afficherSalle3D(salle, [...listePortes.querySelectorAll("button")]);
 }
 
 const boutonDemarrer = document.querySelector("#demarrer");
