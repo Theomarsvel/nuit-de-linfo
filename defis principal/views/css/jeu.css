@@ -2,7 +2,7 @@
 html, body { margin: 0; height: 100%; overflow: hidden; background: #1d6fc4;
   font-family: Georgia, "Times New Roman", serif; }
 
-#jeu { display: block; width: 100vw; height: 100vh; image-rendering: pixelated; }
+#jeu { position: fixed; left: 0; top: 0; image-rendering: pixelated; image-rendering: crisp-edges; image-rendering: pixelated; }
 
 /* ---------- HUD ---------- */
 .hud { position: fixed; top: 12px; left: 12px; right: 12px; display: flex;
@@ -24,7 +24,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #1d6fc4;
 
 /* ---------- Plan ---------- */
 .mini { position: fixed; right: 12px; top: 64px; width: 200px; image-rendering: pixelated;
-  border: 3px solid #7a4a22; border-radius: 6px; background: #120d1c;
+  border: 3px solid #7a4a22; border-radius: 6px; background: #4a8a3a;
   box-shadow: 0 3px 0 #5a3210; pointer-events: none; }
 
 /* ---------- Boutons tactiles ---------- */
