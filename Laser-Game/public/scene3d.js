@@ -181,6 +181,18 @@ function afficherDecor(nomSalle) {
     objetsDecor.length = 0;
 
     for (const detail of decorsParSalle[nomSalle] ?? []) {
+        const positionDecor = new THREE.Vector3(detail.x, 0, detail.z);
+        const rayonDecor = Math.hypot(detail.l, detail.p) / 2;
+
+        const geneUnPassage = portes3D.some((porte) => {
+            const position = porte.worldToLocal(positionDecor.clone());
+
+            return Math.abs(position.x) < 0.65 + rayonDecor
+                && position.z >= -rayonDecor
+                && position.z < 1.4 + rayonDecor;
+        });
+
+        if (geneUnPassage) continue;
         const objet = ajouterBloc(
             detail.l,
             detail.h,
@@ -253,6 +265,7 @@ export function afficherSalle3D(salle, boutons) {
             numeroterPorte(objet, numeroPorte);
         }
 
+        objet.userData.estMurDestructible = estMurDestructible;
         objet.userData.bouton = boutons[index];
         portes3D.push(objet);
     });
@@ -271,7 +284,7 @@ rendu.domElement.addEventListener("click", (event) => {
     const cible = raycaster.intersectObjects(portes3D, false)[0];
     const bouton = cible?.object.userData.bouton;
 
-    if (bouton?.isConnected) {
+    if (cible?.object.userData.estMurDestructible && bouton?.isConnected) {
         bouton.click();
     }
 });
@@ -308,7 +321,24 @@ window.addEventListener("keydown", (event) => {
     const [dx, dz] = mouvement;
     direction.set(dx * sens, 0, dz * sens);
     direction.applyAxisAngle(axeVertical, camera.rotation.y);
+    const positionAvant = camera.position.clone();
     camera.position.add(direction);
+
+    for (const porte of portes3D) {
+        const { bouton, estMurDestructible } = porte.userData;
+
+        if (estMurDestructible || !bouton?.isConnected) continue;
+
+        // Coordonnées par rapport à la porte, quel que soit son mur.
+        const avant = porte.worldToLocal(positionAvant.clone());
+        const apres = porte.worldToLocal(camera.position.clone());
+
+        if (avant.z > 0.45 && apres.z <= 0.45 && Math.abs(apres.x) < 0.55) {
+            camera.position.copy(positionAvant);
+            bouton.click();
+            return;
+        }
+    }
 
     camera.position.x = THREE.MathUtils.clamp(camera.position.x, -3.5, 3.5);
     camera.position.z = THREE.MathUtils.clamp(camera.position.z, -3.5, 3.5);
