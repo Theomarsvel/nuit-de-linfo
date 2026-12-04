@@ -28,6 +28,7 @@ html, body { margin: 0; height: 100%; font-family: Arial, sans-serif; }
   width: 21.7%;
   height: 9%;
   border-radius: 8px;
+  outline: 3px solid transparent;
   transition: transform .15s, filter .15s;
 }
 .zone-visite { top: 57.9%; }
@@ -39,7 +40,7 @@ html, body { margin: 0; height: 100%; font-family: Arial, sans-serif; }
 .zone:hover, .zone:focus-visible {
   background-image: url("/images/accueil.jpeg");
   background-repeat: no-repeat;
-  background-size: 460.8% 1111%;
+  background-size: 460.8% 1111%;   /* = taille de la scène / taille de la zone */
   background-position: 50.06% var(--bg-y);
   transform: translateY(-6px) scale(1.12);
   filter: brightness(1.12) drop-shadow(0 10px 8px rgb(0 0 0 / 45%));
@@ -51,6 +52,7 @@ html, body { margin: 0; height: 100%; font-family: Arial, sans-serif; }
 .zone-autre  { --bg-y: 87.47%; }
 
 .zone:active { transform: translateY(-2px) scale(1.06); }
+
 /* ---------- Pages secondaires ---------- */
 .page {
   min-height: 100vh;

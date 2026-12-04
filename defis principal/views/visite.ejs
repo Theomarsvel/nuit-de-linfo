@@ -1,16 +1,46 @@
 <!DOCTYPE html>
 <html lang="fr">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title><%= titre %></title>
-    <link rel="stylesheet" href="/css/aceuille.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= titre %></title>
+  <link rel="stylesheet" href="/css/jeu.css">
 </head>
-<body>
-    <main class="page">
-        <h1><%= titre %></h1>
-        <p>Contenu de la visite guidée à venir.</p>
-        <a class="bouton" href="/">← Retour à l'accueil</a>
-    </main>
+<body class="jeu-page">
+  <canvas id="jeu" aria-label="Zone de jeu"></canvas>
+
+  <header class="hud">
+    <a class="retour" href="/">← Accueil</a>
+    <div class="infos">
+      <span id="hud-piece">Salle 2006</span>
+      <span id="hud-lus">Pancartes lues : 0 / 123</span>
+    </div>
+    <div class="progression"><div id="hud-barre"></div></div>
+  </header>
+
+  <canvas id="mini" class="mini" aria-label="Plan"></canvas>
+
+  <p class="aide">Flèches (ou Z Q S D) pour se déplacer · E ou Espace pour lire une pancarte · Échap pour fermer</p>
+
+  <div class="tactile">
+    <div class="croix">
+      <button id="btn-haut" class="h" aria-label="Haut">▲</button>
+      <button id="btn-gauche" class="g" aria-label="Gauche">◀</button>
+      <button id="btn-droite" class="d" aria-label="Droite">▶</button>
+      <button id="btn-bas" class="b" aria-label="Bas">▼</button>
+    </div>
+    <button id="btn-action" aria-label="Lire">E</button>
+  </div>
+
+  <div id="popup" class="popup" hidden role="dialog" aria-modal="true" aria-labelledby="p-titre">
+    <div class="carte">
+      <p class="etiquette" id="p-piece"></p>
+      <h2 id="p-titre"></h2>
+      <p id="p-texte"></p>
+      <button id="p-fermer" type="button">Fermer</button>
+    </div>
+  </div>
+
+  <script type="module" src="/js/jeu.js"></script>
 </body>
 </html>

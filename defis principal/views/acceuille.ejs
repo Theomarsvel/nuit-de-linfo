@@ -1,18 +1,20 @@
 <!DOCTYPE html>
 <html lang="fr">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title><%= titre %></title>
-    <link rel="stylesheet" href="/css/aceuille.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= titre %></title>
+  <link rel="stylesheet" href="/css/aceuille.css">
 </head>
 <body>
-    <main class="accueil">
-        <div class="scene">
-            <a class="zone zone-visite" href="/visite" aria-label="Visite guidée"></a>
-            <a class="zone zone-menu"   href="/menu"   aria-label="Menu"></a>
-            <a class="zone zone-autre"  href="/autre"  aria-label="Autre"></a>
-        </div>
-    </main>
+  <main class="accueil">
+    <!-- Le fond (image 1672x941) contient déjà le titre et les boutons dessinés.
+         Les liens ci-dessous sont posés exactement par-dessus, en pourcentages. -->
+    <div class="scene">
+      <a class="zone zone-visite" href="/visite" aria-label="Visite guidée"></a>
+      <a class="zone zone-menu"   href="/menu"   aria-label="Menu"></a>
+      <a class="zone zone-autre"  href="/autre"  aria-label="Autre"></a>
+    </div>
+  </main>
 </body>
 </html>
