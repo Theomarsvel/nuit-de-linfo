@@ -152,8 +152,17 @@ function actualiserChrono() {
     if (secondes === 0) {
         partieTerminee = true;
         clearInterval(chronometre);
-        titreSalle.textContent = "Temps écoulé — partie terminée";
-        listePortes.replaceChildren();
+        titreSalle.textContent = "KO — Temps écoulé !";
+
+        const boutonRecommencer = document.createElement("button");
+        boutonRecommencer.type = "button";
+        boutonRecommencer.textContent = "Recommencer";
+
+        boutonRecommencer.addEventListener("click", () => {
+            window.location.reload();
+        });
+
+        listePortes.replaceChildren(boutonRecommencer);
     }
 }
 
@@ -175,6 +184,7 @@ function franchirPorte(porte, pointsGagnes) {
     if (salleActuelle === "sortie") {
         partieTerminee = true;
         clearInterval(chronometre);
+        alert("Tu es libéré !");
     }
 }
 
@@ -222,9 +232,7 @@ function lancerDefiMemoire(porte) {
 function afficherSalle() {
     const salle = salles[salleActuelle];
 
-    titreSalle.textContent = salle.commandesInversees
-        ? `${salle.nom} — commandes inversées`
-        : salle.nom;
+    titreSalle.textContent = salle.nom;
     texteScore.textContent = `Score : ${score} points`;
     listePortes.replaceChildren();
     if (salle.indice) {
@@ -237,7 +245,7 @@ function afficherSalle() {
         const bouton = document.createElement("button");
         bouton.type = "button";
         bouton.hidden = true;
-        
+
         bouton.addEventListener("click", () => {
             if (porte.code) {
                 const saisie = prompt("Entre le code à trois chiffres.");
@@ -269,6 +277,7 @@ const boutonDemarrer = document.querySelector("#demarrer");
 
 boutonDemarrer.addEventListener("click", () => {
     boutonDemarrer.hidden = true;
+    document.querySelector("#regles").hidden = true;
     finPrevue = Date.now() + 90_000;
 
     afficherSalle();

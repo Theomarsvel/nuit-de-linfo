@@ -1,3 +1,7 @@
+section{
+    margin: 2.5%;
+}
+
 #vue-3d {
     width: min(100%, 800px);
     height: 360px;
@@ -151,4 +155,14 @@ button:focus-visible {
     #salle {
         grid-column: 1 / -1;
     }
+}
+
+#regles {
+    grid-column: 1 / -1;
+    text-align: left;
+    line-height: 1.6;
+}
+
+#regles[hidden] {
+    display: none;
 }

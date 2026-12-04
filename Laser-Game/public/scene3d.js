@@ -65,6 +65,45 @@ function numeroterPorte(porte, numero) {
     porte.add(plaque);
 }
 
+function ajouterFissure(mur) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 128;
+    canvas.height = 128;
+
+    const dessin = canvas.getContext("2d");
+    dessin.strokeStyle = "#F3D498";
+    dessin.lineWidth = 3;
+    dessin.lineJoin = "round";
+
+    // Fissure principale et deux ramifications.
+    dessin.beginPath();
+    dessin.moveTo(73, 7);
+    dessin.lineTo(53, 38);
+    dessin.lineTo(67, 60);
+    dessin.lineTo(48, 86);
+    dessin.lineTo(59, 119);
+
+    dessin.moveTo(53, 38);
+    dessin.lineTo(28, 27);
+    dessin.lineTo(15, 44);
+
+    dessin.moveTo(48, 86);
+    dessin.lineTo(83, 91);
+    dessin.lineTo(107, 73);
+    dessin.stroke();
+
+    const fissure = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.9, 1.4),
+        new THREE.MeshBasicMaterial({
+            map: new THREE.CanvasTexture(canvas),
+            transparent: true
+        })
+    );
+
+    fissure.position.z = 0.1;
+    mur.add(fissure);
+}
+
 const objetsDecor = [];
 
 const decorsParSalle = {
@@ -73,10 +112,10 @@ const decorsParSalle = {
         { x: -2.7, z: 0, l: 1.2, h: 0.9, p: 0.6, couleur: "#B66B3E" }
     ],
     "Archives": [
-    // Étagère et rangée de dossiers
-    { x: -2.7, z: -0.8, l: 1.2, h: 1.7, p: 0.4, couleur: "#B66B3E" },
-    { x: -2.7, z: -0.59, l: 1, h: 0.3, p: 0.1, couleur: "#F3D498", y: 1.35 }
-],
+        // Étagère et rangée de dossiers
+        { x: -2.7, z: -0.8, l: 1.2, h: 1.7, p: 0.4, couleur: "#B66B3E" },
+        { x: -2.7, z: -0.59, l: 1, h: 0.3, p: 0.1, couleur: "#F3D498", y: 1.35 }
+    ],
     "Atelier": [
         { x: -2.8, z: 0, l: 1, h: 0.9, p: 1.8, couleur: "#B66B3E" },
         { x: -2.8, z: 0, l: 0.4, h: 0.3, p: 0.5, couleur: "#258BEF", y: 1.1 }
@@ -175,17 +214,43 @@ export function afficherSalle3D(salle, boutons) {
     }
     portes3D.length = 0;
 
+    const aUnMurDestructible = salle.portes.some(
+        (porte) => porte.destination === "sortie"
+    );
+
+    const emplacements = [
+        { x: aUnMurDestructible ? -0.9 : 0, z: -3.85, rotation: 0 }, // En face
+        { x: 3.85, z: 0, rotation: -Math.PI / 2 },                   // À droite
+        { x: 0, z: 3.85, rotation: Math.PI },                        // Derrière
+        { x: -3.85, z: 0, rotation: Math.PI / 2 }                    // À gauche
+    ];
+
+    // Mélange les quatre emplacements.
+    for (let i = emplacements.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [emplacements[i], emplacements[j]] = [emplacements[j], emplacements[i]];
+    }
+
+    let numeroPorte = 0;
+
     salle.portes.forEach((porte, index) => {
-        const ecart = 1.8;
-        const x = (index - (salle.portes.length - 1) / 2) * ecart;
         const estMurDestructible = porte.destination === "sortie";
+        const emplacement = estMurDestructible
+            ? { x: 0.9, z: -3.98, rotation: 0 }
+            : emplacements[numeroPorte++];
+
         const couleur = estMurDestructible ? "#144682" : "#258BEF";
-        const z = estMurDestructible ? -3.98 : -3.85;
+        const objet = ajouterBloc(
+            1.3, 2.35, 0.18, couleur,
+            emplacement.x, 1.18, emplacement.z
+        );
 
-        const objet = ajouterBloc(1.3, 2.35, 0.18, couleur, x, 1.18, z);
+        objet.rotation.y = emplacement.rotation;
 
-        if (!estMurDestructible) {
-            numeroterPorte(objet, index + 1);
+        if (estMurDestructible) {
+            ajouterFissure(objet);
+        } else {
+            numeroterPorte(objet, numeroPorte);
         }
 
         objet.userData.bouton = boutons[index];
